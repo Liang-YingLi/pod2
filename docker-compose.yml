@@ -1,0 +1,75 @@
+# version: '3.8' 新版本不需要加该参数了
+# 容器不设置时间，默认是世界标准时UTC-0
+# environment中设置TZ=America/Mexico_City是正常的
+# 挂载卷liunx的timezone，反而会报错
+
+services:
+  backend:
+    container_name: pod2_backend
+    image: golang:1.20
+    command: ["/bin/bash", "/root/pod2/shell/run_pod2.sh"]
+    ports:
+      - "8080:8080"
+    networks:
+      pod2_dev:
+        ipv4_address: 172.168.50.10
+    volumes: # 容器目录会自动创建
+      - ./config/:/root/pod2/config/
+      - ./log/logfile/:/root/pod2/log/logfile/
+      - ./shell/:/root/pod2/shell/
+      - ./dst/:/root/pod2/dst/
+
+      - /etc/localtime:/etc/localtime:ro # 让容器的时钟与宿主机时钟同步。ro(read only):只读
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    container_name: mysql_pod2    # 注意数据库连接网络用容器名而不是一个ip
+    image: mysql:8.0
+    ports:
+      - "3306:3306"
+    networks:
+      pod2_dev:
+        ipv4_address: 172.168.50.11
+    healthcheck:
+      test: [ "CMD", "mysqladmin" ,"ping", "-h", "localhost" ]
+      interval: 5s
+      timeout: 20s
+      retries: 3
+    environment:
+      MYSQL_ROOT_PASSWORD: '123456'
+      MYSQL_ALLOW_EMPTY_PASSWORD: 'no'
+      MYSQL_DATABASE: 'pod2'
+      MYSQL_USER: 'pod2'
+      MYSQL_PASSWORD: '123456'
+    build:
+      context: ../GDL_POD2_MCS_db
+    # 挂载认为需要的文件【根据经验判断】。宿主机:容器。主机和容器都有的话，主机覆盖容器
+    volumes:
+      - ../GDL_POD2_MCS_db/mysql/data/:/usr/local/mysql/data/
+      - ../GDL_POD2_MCS_db/mysql/log/:/var/log/mysql/
+      - ../GDL_POD2_MCS_db/mysql/init/:/docker-entrypoint-initdb.d/
+      - ../GDL_POD2_MCS_db/mysql/conf/my.cnf:/etc/mysql/my.cnf:ro   #不支持自动挂载宿主机中没有的文件。需要在宿主机中先创建my.cnf文件
+
+      - /etc/localtime:/etc/localtime:ro # 让容器的时钟与宿主机时钟同步。ro(read only):只读
+
+  dozzle:
+    container_name: dozzle
+    image: amir20/dozzle:v3.10.1
+    ports:
+      - "8888:8080"
+    networks:
+      pod2_dev:
+        ipv4_address: 172.168.50.13
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+networks:
+  pod2_dev:
+    name: pod2_dev
+    ipam:
+      driver: default # bridge
+      config:
+        - subnet: 172.168.50.0/24 # 不能和默认bridge的网段一样
+          gateway: 172.168.50.1

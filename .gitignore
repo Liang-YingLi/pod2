@@ -1,0 +1,15 @@
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+.iml
+.idea
+.log
+log/logfile/*
+
+
+
