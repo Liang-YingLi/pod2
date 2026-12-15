@@ -11,5 +11,13 @@
 .log
 log/logfile/*
 
+# Local regression harness (generated runtime, reports, Python caches)
+regression/runtime/
+regression/reports/
+__pycache__/
+*.pyc
+
+# Local Apifox CLI metadata
+.apifox/
 
 

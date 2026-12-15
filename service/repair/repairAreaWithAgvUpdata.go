@@ -4,6 +4,7 @@ import (
 	"pod2/db/dao/basedao"
 	"pod2/db/dao/taskdao"
 	"pod2/db/model/taskmodel"
+	"pod2/global"
 	"pod2/log"
 	"time"
 )
@@ -12,7 +13,7 @@ func AreaWithAgvUpdata(agvTask taskmodel.AgvTask) error {
 	// Step 1: Check for DownNg task and update TaskNum accordingly
 	if agvTask.TaskType == "DownNg" {
 		repairArea, _ := basedao.NewRepairAreaDao().GetRepairAreaByLocation(agvTask.ManualRepairPosition.PositionCode)
-		if agvTask.TaskStatus == "Finish" || agvTask.TaskStatus == "Failed" {
+		if agvTask.TaskStatus == global.DeviceTaskStatus4Finished || agvTask.TaskStatus == "Failed" {
 			// If the status is "Finish" or "Failed", decrease TaskNum
 			repairArea.TaskNum = repairArea.TaskNum - 1
 		} else if agvTask.TaskStatus == "AgvMoving" {

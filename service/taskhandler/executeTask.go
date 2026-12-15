@@ -127,6 +127,7 @@ func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask, agvTaskStatus string) bo
 			return true
 		}
 
+		return true
 	}
 	return false
 }
