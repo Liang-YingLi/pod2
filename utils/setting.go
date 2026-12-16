@@ -1,12 +1,15 @@
 package utils
 
 import (
-	"gopkg.in/ini.v1"
 	"os"
 	"path/filepath"
+
+	"gopkg.in/yaml.v3"
 )
 
 var (
+	BaseDir string
+
 	AppMode  string
 	HTTPPort string
 
@@ -27,7 +30,7 @@ var (
 	RcsToken string // RCS的token
 
 	RollerIP   string // Roller 的IP地址【需改为从数据库从获取】
-	RollerPort string // Roller的端口
+	RollerPort string // Roller 的端口
 
 	TcsIP   string
 	TcsPort string
@@ -48,82 +51,127 @@ var (
 
 	Load       int
 	UnLoad     int
+	NgUnLoad   int
 	LeftInput  int
 	RightInput int
 )
 
+type serverConfig struct {
+	AppMode  string `yaml:"appMode"`
+	HTTPPort string `yaml:"httpPort"`
+}
+
+type databaseConfig struct {
+	Db         string `yaml:"db"`
+	DbHost     string `yaml:"dbHost"`
+	DbPort     string `yaml:"dbPort"`
+	DbUser     string `yaml:"dbUser"`
+	DbPassWord string `yaml:"dbPassword"`
+	DbName     string `yaml:"dbName"`
+	RedisHost  string `yaml:"redisHost"`
+	RedisPort  string `yaml:"redisPort"`
+	UseUUID    string `yaml:"useUUID"`
+	DbCharset  string `yaml:"dbCharset"`
+}
+
+type globalConfig struct {
+	RcsIP                string  `yaml:"rcsIP"`
+	RcsPort              string  `yaml:"rcsPort"`
+	RcsToken             string  `yaml:"rcsToken"`
+	RollerIP             string  `yaml:"rollerIP"`
+	RollerPort           string  `yaml:"rollerPort"`
+	BufferIP             string  `yaml:"bufferIP"`
+	BufferPort           string  `yaml:"bufferPort"`
+	LifterIP             string  `yaml:"lifterIP"`
+	LifterPort           string  `yaml:"lifterPort"`
+	TcsIP                string  `yaml:"tcsIP"`
+	TcsPort              string  `yaml:"tcsPort"`
+	MiddlewareSystemPort string  `yaml:"middlewareSystemPort"`
+	BountyBaseCount      float64 `yaml:"bountyBaseCount"`
+	PriorityOne          float64 `yaml:"priorityOne"`
+	PriorityTwo          float64 `yaml:"priorityTwo"`
+	PriorityThree        float64 `yaml:"priorityThree"`
+	PriorityBase         float64 `yaml:"priorityBase"`
+}
+
+type configConfig struct {
+	Load       int `yaml:"load"`
+	UnLoad     int `yaml:"unLoad"`
+	NgUnLoad   int `yaml:"ngUnLoad"`
+	LeftInput  int `yaml:"leftInput"`
+	RightInput int `yaml:"rightInput"`
+}
+
+type fileConfig struct {
+	Server   serverConfig   `yaml:"server"`
+	Database databaseConfig `yaml:"database"`
+	Global   globalConfig   `yaml:"global"`
+	Config   configConfig   `yaml:"config"`
+}
+
 func init() {
-	currentDir, errPath := os.Getwd() // 获取当前目录
-	if errPath != nil {
-		panic("Failed to obtain the absolute path of the current directory" + errPath.Error())
-	}
-
-	var configFilePath string
-	configFilePath = filepath.Join(currentDir, "config", "config.ini") // 获取配置文件
-
-	if _, err := os.Stat(configFilePath); os.IsNotExist(err) {
-		parentDir := filepath.Dir(currentDir)                             // 获取上一级目录
-		configFilePath = filepath.Join(parentDir, "config", "config.ini") // 获取配置文件
-	}
-
-	file, err := ini.Load(configFilePath)
+	currentDir, err := os.Getwd()
 	if err != nil {
-		panic("配置文件读取错误,请检查文件路径:" + err.Error())
+		panic("Failed to obtain the absolute path of the current directory: " + err.Error())
 	}
-	LoadServer(file)
-	LoadData(file)
-	LoadGlobal(file)
-	LoadConfig(file)
 
-}
+	baseDir := currentDir
+	configFilePath := filepath.Join(currentDir, "config", "config.yaml")
+	if _, err := os.Stat(configFilePath); os.IsNotExist(err) {
+		parentDir := filepath.Dir(currentDir)
+		parentConfigPath := filepath.Join(parentDir, "config", "config.yaml")
+		if _, err := os.Stat(parentConfigPath); err == nil {
+			baseDir = parentDir
+			configFilePath = parentConfigPath
+		}
+	}
 
-func LoadServer(file *ini.File) {
-	AppMode = file.Section("server").Key("AppMode").MustString("debug")
-	HTTPPort = file.Section("server").Key("HTTPPort").MustString("3000")
-}
+	content, err := os.ReadFile(configFilePath)
+	if err != nil {
+		panic("配置文件读取错误,请检查文件路径: " + err.Error())
+	}
 
-func LoadData(file *ini.File) {
+	var cfg fileConfig
+	if err := yaml.Unmarshal(content, &cfg); err != nil {
+		panic("配置文件解析错误,请检查文件内容: " + err.Error())
+	}
 
-	Db = file.Section("database").Key("Db").MustString("mysql")
-	DbHost = file.Section("database").Key("DbHost").MustString("127.0.0.1")
-	DbPort = file.Section("database").Key("DbPort").MustString("3306")
-	DbUser = file.Section("database").Key("DbUser").MustString("root")
-	DbPass = file.Section("database").Key("DbPassWord").MustString("123456")
-	DbName = file.Section("database").Key("DbName").MustString("pod2_temp")
-	RedisHost = file.Section("database").Key("RedisHost").MustString("127.0.0.1")
-	RedisPort = file.Section("database").Key("RedisPort").MustString("6379")
+	BaseDir = baseDir
+	AppMode = cfg.Server.AppMode
+	HTTPPort = cfg.Server.HTTPPort
 
-	UseUUID = file.Section("database").Key("UseUUId").MustString("true")
-	DbCharset = file.Section("database").Key("DbCharset").MustString("utf8mb4")
+	Db = cfg.Database.Db
+	DbHost = cfg.Database.DbHost
+	DbPort = cfg.Database.DbPort
+	DbUser = cfg.Database.DbUser
+	DbPass = cfg.Database.DbPassWord
+	DbName = cfg.Database.DbName
+	RedisHost = cfg.Database.RedisHost
+	RedisPort = cfg.Database.RedisPort
+	UseUUID = cfg.Database.UseUUID
+	DbCharset = cfg.Database.DbCharset
 
-}
+	RcsIP = cfg.Global.RcsIP
+	RcsPort = cfg.Global.RcsPort
+	RcsToken = cfg.Global.RcsToken
+	RollerIP = cfg.Global.RollerIP
+	RollerPort = cfg.Global.RollerPort
+	BufferIP = cfg.Global.BufferIP
+	BufferPort = cfg.Global.BufferPort
+	LifterIP = cfg.Global.LifterIP
+	LifterPort = cfg.Global.LifterPort
+	TcsIP = cfg.Global.TcsIP
+	TcsPort = cfg.Global.TcsPort
+	MiddlewareSystemPort = cfg.Global.MiddlewareSystemPort
+	BountyBaseCount = cfg.Global.BountyBaseCount
+	PriorityOne = cfg.Global.PriorityOne
+	PriorityTwo = cfg.Global.PriorityTwo
+	PriorityThree = cfg.Global.PriorityThree
+	PriorityBase = cfg.Global.PriorityBase
 
-func LoadGlobal(file *ini.File) {
-	RcsIP = file.Section("global").Key("RcsIP").MustString("127.0.0.1")
-	RcsPort = file.Section("global").Key("RcsPort").MustString("8000")
-	RcsToken = file.Section("global").Key("RcsToken").MustString("eyJraWQiOiJhcHBUb2tlbiIsInR5cCI6IkpXVCIsImFsZyI6IkhTMjU2In0.eyJhdWQiOlsiNjQ5YTU0ZDk5ZDNjNTIyOWY1ZGZlYmNhIiwiV0VCIl19.qXZomq4o0YwYzKZkE7bXeFaAYyQaNKaHudHgIowDY7k")
-	RollerIP = file.Section("global").Key("RollerIP").MustString("127.0.0.1")
-	RollerPort = file.Section("global").Key("RollerPort").MustString("8000")
-	BufferIP = file.Section("global").Key("BufferIP").MustString("127.0.0.1")
-	BufferPort = file.Section("global").Key("BufferPort").MustString("8000")
-	LifterIP = file.Section("global").Key("LifterIP").MustString("127.0.0.1")
-	LifterPort = file.Section("global").Key("LifterPort").MustString("8000")
-	TcsIP = file.Section("global").Key("TcsIP").MustString("127.0.0.1")
-	TcsPort = file.Section("global").Key("TcsPort").MustString("8000")
-	MiddlewareSystemPort = file.Section("global").Key("MiddlewareSystemPort").MustString("8000")
-
-	BountyBaseCount = file.Section("global").Key("BountyBaseCount").MustFloat64(100)
-	PriorityOne = file.Section("global").Key("PriorityOne").MustFloat64(1)
-	PriorityTwo = file.Section("global").Key("PriorityTwo").MustFloat64(2)
-	PriorityThree = file.Section("global").Key("PriorityThree").MustFloat64(3)
-	PriorityBase = file.Section("global").Key("PriorityBase").MustFloat64(1)
-
-}
-
-func LoadConfig(file *ini.File) {
-	Load = file.Section("config").Key("Load").MustInt(1)
-	UnLoad = file.Section("config").Key("UnLoad").MustInt(0)
-	LeftInput = file.Section("config").Key("LeftInput").MustInt(1)
-	RightInput = file.Section("config").Key("RightInput").MustInt(0)
-
+	Load = cfg.Config.Load
+	UnLoad = cfg.Config.UnLoad
+	NgUnLoad = cfg.Config.NgUnLoad
+	LeftInput = cfg.Config.LeftInput
+	RightInput = cfg.Config.RightInput
 }

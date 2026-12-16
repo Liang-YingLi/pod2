@@ -21,11 +21,5 @@ linters-settings:
     enable:
       - nilness
 
-issues:
-  exclude-rules:
-    - path: ^pkg/lumberjack/
-      text: ".*" # 匹配任何文本，即屏蔽所有问题
-      reason: "跳过指定文件夹测试"
-
 service:
   golangci-lint-version: 1.55.0

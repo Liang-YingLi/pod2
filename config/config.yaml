@@ -1,0 +1,50 @@
+server:
+  # debug 开发模式, release 生产模式
+  appMode: debug
+  httpPort: ":8000"
+
+database:
+  db: mysql
+  dbHost: 127.0.0.1
+  # dbHost: mysql_pod2
+  dbPort: "3306"
+  dbUser: root
+  dbPassword: "123456"
+  dbName: pod2
+  redisHost: 127.0.0.1
+  # redisHost: redis
+  redisPort: "6379"
+  useUUID: "true"
+  dbCharset: utf8mb4
+
+global:
+  # rcsIP: 192.168.8.13
+  # rcsPort: "8181"
+  rcsIP: 127.0.0.1
+  rcsPort: "8080"
+  rcsToken: "eyJraWQiOiJhcHBUb2tlbiIsInR5cCI6IkpXVCIsImFsZyI6IkhTMjU2In0.eyJhdWQiOlsiNjQ5YTU0ZDk5ZDNjNTIyOWY1ZGZlYmNhIiwiV0VCIl19.qXZomq4o0YwYzKZkE7bXeFaAYyQaNKaHudHgIowDY7k"
+  rollerIP: 127.0.0.1
+  rollerPort: "8080"
+  bufferIP: 127.0.0.1
+  bufferPort: "8080"
+  lifterIP: 127.0.0.1
+  lifterPort: "8080"
+  tcsIP: 127.0.0.1
+  tcsPort: "8080"
+  middlewareSystemPort: "8000"
+  # 赏金基数
+  bountyBaseCount: 100
+  priorityOne: 1
+  priorityTwo: 2
+  priorityThree: 3
+  # 默认优先级
+  priorityBase: 1
+
+config:
+  # 任务类型
+  load: 2
+  unLoad: 1
+  ngUnLoad: 3
+  # 装载方向
+  leftInput: 1
+  rightInput: 2

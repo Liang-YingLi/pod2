@@ -2,10 +2,11 @@ package utils
 
 import (
 	"fmt"
-	"github.com/google/uuid"
 	"math/rand"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func GenRandomString(n int) string {
