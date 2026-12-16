@@ -45,17 +45,21 @@ func Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo
 
 	// 子任务记录与主任务状态必须在同一个事务里落库，避免主任务流转被并发
 	// 取消/重置拒绝后留下孤儿记录。
+	var persistErrInfo vo.GenTaskErrInfo
 	txErr := db.NewDB().WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
 		if err := createAgvTaskTx(tx, updateAgvTaskData); err != nil {
 			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Agv sub-task was sent successfully. ")
+			persistErrInfo = vo.GenTaskErrInfo{ErrInfo: fmt.Errorf("persist agv_task %s: %w", updateAgvTaskData.AgvTaskCodeForm, err)}
 			return err
 		}
 		if err := createRollerTaskTx(tx, updateRollerTaskData); err != nil {
 			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Roller sub-task was sent successfully. .")
+			persistErrInfo = vo.GenTaskErrInfo{ErrInfo: fmt.Errorf("persist roller_task %s: %w", updateRollerTaskData.RollerTaskCodeForm, err)}
 			return err
 		}
 		if err := createTcsTaskTx(tx, updateTcsTaskData); err != nil {
 			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Tcs sub-task was sent successfully. .")
+			persistErrInfo = vo.GenTaskErrInfo{ErrInfo: fmt.Errorf("persist tcs_task %s: %w", updateTcsTaskData.TcsTaskCodeForm, err)}
 			return err
 		}
 		result, err := taskfsm.FireMainTx(tx, updateAgvTaskData.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
@@ -68,11 +72,16 @@ func Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo
 			return err
 		}
 		if !result.Applied {
-			return fmt.Errorf("main task %s transition ignored: %+v", updateAgvTaskData.MainTaskID, result)
+			err := fmt.Errorf("main task %s Dispatched->AgvMoving transition rejected: %+v", updateAgvTaskData.MainTaskID, result)
+			persistErrInfo = vo.GenTaskErrInfo{ErrInfo: err}
+			return err
 		}
 		return nil
 	})
 	if txErr != nil {
+		if persistErrInfo.ErrInfo != nil {
+			genTaskErrInfo = persistErrInfo
+		}
 		log.Logger.Errorf("Failed to update the status of MainTask to MainTaskExecuting => | %s\n", txErr.Error())
 		return false, genTaskErrInfo
 	}
