@@ -37,6 +37,15 @@ func (rollerDao *RollerDao) GetAnyOne() (basemodel.Roller, error) {
 	return roller, nil
 }
 
+func (rollerDao *RollerDao) GetAllRoller() ([]basemodel.Roller, error) {
+	var rollers []basemodel.Roller
+	result := rollerDao.DB.Find(&rollers)
+	if result.Error != nil {
+		return rollers, result.Error
+	}
+	return rollers, nil
+}
+
 func (rollerDao *RollerDao) GetAllRollerIP() ([]string, error) {
 	var RollerIP []string
 	result := rollerDao.DB.Model(&basemodel.Roller{}).Select("roller_ip").Where("deleted_time is NULL ").Find(&RollerIP)

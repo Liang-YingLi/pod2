@@ -19,6 +19,15 @@ func NewDeviceWarningAlarmDao(database *gorm.DB) *DeviceWarningAlarmDao {
 	return &DeviceWarningAlarmDao{database}
 }
 
+func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetAllAlarms() ([]basemodel.DeviceWarningAlarm, error) {
+	var alarms []basemodel.DeviceWarningAlarm
+	result := deviceWarningAlarmDao.DB.Find(&alarms)
+	if result.Error != nil {
+		return alarms, result.Error
+	}
+	return alarms, nil
+}
+
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) Create(alarm basemodel.DeviceWarningAlarm) error {
 	alarm.CreateTime = time.Now()
 	result := deviceWarningAlarmDao.DB.Create(&alarm)

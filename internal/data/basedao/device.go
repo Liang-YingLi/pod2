@@ -49,3 +49,25 @@ func (deviceDao *DeviceDao) UpdateDeviceStatus(d basemodel.Device) error {
 	}
 	return nil
 }
+
+func (deviceDao *DeviceDao) IsIPAlreadyUsed(ip string) (bool, error) {
+	var bufferCount, rollerCount, lifterCount int64
+	if err := deviceDao.DB.Model(&basemodel.Buffer{}).Where("buffer_ip = ?", ip).Count(&bufferCount).Error; err != nil {
+		return false, err
+	}
+	if err := deviceDao.DB.Model(&basemodel.Roller{}).Where("roller_ip = ?", ip).Count(&rollerCount).Error; err != nil {
+		return false, err
+	}
+	if err := deviceDao.DB.Model(&basemodel.Lifter{}).Where("lifter_ip = ?", ip).Count(&lifterCount).Error; err != nil {
+		return false, err
+	}
+	return bufferCount+rollerCount+lifterCount > 0, nil
+}
+
+func (deviceDao *DeviceDao) IsLocationAlreadyUsed(location string) (bool, error) {
+	var count int64
+	if err := deviceDao.DB.Model(&basemodel.Port{}).Where("port_location = ? OR repair_location = ?", location, location).Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}

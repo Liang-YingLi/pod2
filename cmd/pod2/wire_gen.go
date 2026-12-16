@@ -18,8 +18,6 @@ import (
 	impl2 "pod2/internal/biz/webui/device/service/v1/impl"
 	"pod2/internal/data"
 	"pod2/internal/data/redis"
-	impl3 "pod2/internal/data/webui/alarm/dao/v1/impl"
-	"pod2/internal/data/webui/device/dao/v1/impl"
 	"pod2/internal/server/cronjob"
 	httpapi "pod2/internal/server/http"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/manual"
@@ -74,16 +72,15 @@ func wireApp() (*App, func(), error) {
 	taskhandlerService := taskhandler.NewService(portRepo, rollerRepo, bufferRepo, lifterRepo, lifterStatusRepo, repoMainTaskRepo, tcsTaskRepo, workerRepo, rollerTaskRepo, repairAreaRepo, agvTaskRepo, timeLimitRepo, agvRepo, bufferStatusRepo, rollerStatusRepo, service, tcsService, rcsService, stateMachine, repairService, sharebountypoolService, subtaskCommitRepo)
 	usecase := task.NewUsecase(mainTaskRepo, repoMainTaskRepo, agvTaskRepo, timeLimitRepo, stateMachine, taskhandlerService)
 	handler := taskhttp.NewHandler(usecase)
-	dao := impl.NewDaoImpl(db)
-	serviceImpl := impl2.NewDeviceServiceImpl(dao, agvRepo, rollerRepo, bufferRepo, lifterRepo, portRepo, repairAreaRepo, repoMainTaskRepo, taskhandlerService)
+	deviceRepo := data.NewDeviceRepo(db)
+	serviceImpl := impl2.NewDeviceServiceImpl(deviceRepo, agvRepo, rollerRepo, bufferRepo, lifterRepo, portRepo, repairAreaRepo, repoMainTaskRepo, taskhandlerService)
 	deviceController := controller.NewDeviceController(serviceImpl)
-	v1Dao := impl3.NewDaoImpl(db)
 	alarmInfoRepo := data.NewAlarmInfoRepo(db)
-	alarmServiceImpl := impl4.NewAlarmServiceImpl(v1Dao, alarmInfoRepo)
+	deviceWarningAlarmRepo := data.NewDeviceWarningAlarmRepo(db)
+	alarmServiceImpl := impl4.NewAlarmServiceImpl(deviceWarningAlarmRepo, alarmInfoRepo)
 	alarmController := v1.NewAlarmController(alarmServiceImpl)
 	rcsHandler := rcs2.NewHandler(agvRepo, portRepo, repoMainTaskRepo, agvTaskRepo, agvIdleScheduleTaskRepo, repairService, stateMachine)
 	portDemandRepo := data.NewPortDemandRepo(db)
-	deviceWarningAlarmRepo := data.NewDeviceWarningAlarmRepo(db)
 	notifyHandler := notify.NewHandler(portRepo, workerRepo, repoMainTaskRepo, portDemandRepo, rollerRepo, bufferRepo, lifterRepo, deviceWarningAlarmRepo, rollerStatusRepo, agvRepo, bufferStatusRepo, lifterStatusRepo, rollerTaskRepo, tcsTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, rcsService, repairService, bountyMissionRepo)
 	manualHandler := manual.NewHandler(rollerRepo, repoMainTaskRepo, tcsTaskRepo, rollerTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, repairService, rcsService)
 	plcHandler := plc.NewHandler(repoMainTaskRepo)
@@ -96,7 +93,6 @@ func wireApp() (*App, func(), error) {
 		ManualHandler:    manualHandler,
 		PlcHandler:       plcHandler,
 	}
-	deviceRepo := data.NewDeviceRepo(db)
 	taskMigrationRepo := data.NewTaskMigrationRepo(db)
 	cronjobService := cronjob.NewService(rollerRepo, agvRepo, workerRepo, agvIdleScheduleTaskRepo, deviceRepo, taskhandlerService, rcsService, sharebountypoolService, taskMigrationRepo)
 	app := &App{

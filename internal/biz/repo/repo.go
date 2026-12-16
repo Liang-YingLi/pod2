@@ -68,9 +68,12 @@ type DeviceRepo interface {
 	GetDeviceByDeviceID(DeviceID string) (basemodel.Device, error)
 	GetDeviceByBindIP(BindIP string) (basemodel.Device, error)
 	UpdateDeviceStatus(d basemodel.Device) error
+	IsIPAlreadyUsed(ip string) (bool, error)
+	IsLocationAlreadyUsed(location string) (bool, error)
 }
 
 type DeviceWarningAlarmRepo interface {
+	GetAllAlarms() ([]basemodel.DeviceWarningAlarm, error)
 	Create(alarm basemodel.DeviceWarningAlarm) error
 	Update(alarm basemodel.DeviceWarningAlarm) error
 	AddOrNot(alarm basemodel.DeviceWarningAlarm) error
@@ -139,6 +142,7 @@ type RepairAreaRepo interface {
 }
 
 type RollerRepo interface {
+	GetAllRoller() ([]basemodel.Roller, error)
 	UpdateRollerTODB(roller basemodel.Roller) error
 	GetAnyOne() (basemodel.Roller, error)
 	GetAllRollerIP() ([]string, error)

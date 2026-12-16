@@ -19,8 +19,6 @@ import (
 	deviceserviceimpl "pod2/internal/biz/webui/device/service/v1/impl"
 	"pod2/internal/data"
 	"pod2/internal/data/redis"
-	alarmdaoimpl "pod2/internal/data/webui/alarm/dao/v1/impl"
-	devicedaoimpl "pod2/internal/data/webui/device/dao/v1/impl"
 	"pod2/internal/server/cronjob"
 	httpapi "pod2/internal/server/http"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/manual"
@@ -39,10 +37,8 @@ func wireApp() (*App, func(), error) {
 		data.ProviderSet,
 		wire.Bind(new(deviceservice.Service), new(*deviceserviceimpl.ServiceImpl)),
 		wire.Bind(new(alarmservice.Service), new(*alarmserviceimpl.AlarmServiceImpl)),
-		devicedaoimpl.NewDaoImpl,
 		deviceserviceimpl.NewDeviceServiceImpl,
 		devicecontroller.NewDeviceController,
-		alarmdaoimpl.NewDaoImpl,
 		alarmserviceimpl.NewAlarmServiceImpl,
 		alarmcontroller.NewAlarmController,
 		roller.NewService,

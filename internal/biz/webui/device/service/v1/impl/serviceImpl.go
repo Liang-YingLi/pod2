@@ -6,7 +6,6 @@ import (
 	"pod2/global"
 	"pod2/internal/biz/repo"
 	"pod2/internal/biz/taskhandler"
-	v1 "pod2/internal/biz/webui/device/dao/v1"
 	"pod2/internal/biz/webui/device/dto"
 	v12 "pod2/internal/biz/webui/device/service/v1"
 	"pod2/internal/model/basemodel"
@@ -15,13 +14,17 @@ import (
 )
 
 func (d *ServiceImpl) GetRollerList() (*dto.RollerDTO, error) {
-	rollerList, err := d.dao.GetRollerList()
+	rollers, err := d.rollerRepo.GetAllRoller()
 	if err != nil {
 		return nil, err
 	}
 
+	rollerList := make([]*basemodel.Roller, 0, len(rollers))
+	for i := range rollers {
+		rollerList = append(rollerList, &rollers[i])
+	}
 	var rollerDTO = dto.RollerDTO{
-		RollerList: *rollerList,
+		RollerList: rollerList,
 	}
 
 	return &rollerDTO, nil
@@ -38,7 +41,7 @@ func (d *ServiceImpl) UpdateRollerLocation(location *dto.LocationDTO) error {
 	case "3":
 		agv.StayPointC = location.Location
 	}
-	if err := d.dao.UpdateRollerLocation(&agv); err != nil {
+	if err := d.agvRepo.UpdateAgvStatus(agv); err != nil {
 		return err
 	}
 
@@ -46,7 +49,7 @@ func (d *ServiceImpl) UpdateRollerLocation(location *dto.LocationDTO) error {
 }
 
 func (d *ServiceImpl) UpdateRollerIP(roller *basemodel.Roller) error {
-	if err := d.dao.UpdateRollerList(roller); err != nil {
+	if err := d.rollerRepo.UpdateRollerTODB(*roller); err != nil {
 		return err
 	}
 
@@ -54,7 +57,7 @@ func (d *ServiceImpl) UpdateRollerIP(roller *basemodel.Roller) error {
 }
 
 func (d *ServiceImpl) UpdateRollerList(roller *basemodel.Roller) error {
-	if err := d.dao.UpdateRollerList(roller); err != nil {
+	if err := d.rollerRepo.UpdateRollerTODB(*roller); err != nil {
 		return err
 	}
 
@@ -71,20 +74,24 @@ func (d *ServiceImpl) UpdateRollerList(roller *basemodel.Roller) error {
 }
 
 func (d *ServiceImpl) GetBufferList() (*dto.BufferDTO, error) {
-	bufferList, err := d.dao.GetBufferList()
+	buffers, err := d.bufferRepo.GetAllBuffer()
 	if err != nil {
 		return nil, err
 	}
 
+	bufferList := make([]*basemodel.Buffer, 0, len(buffers))
+	for i := range buffers {
+		bufferList = append(bufferList, &buffers[i])
+	}
 	var bufferDTO = dto.BufferDTO{
-		BufferList: *bufferList,
+		BufferList: bufferList,
 	}
 
 	return &bufferDTO, nil
 }
 
 func (d *ServiceImpl) UpdateBufferList(buffer *basemodel.Buffer) error {
-	if err := d.dao.UpdateBufferList(buffer); err != nil {
+	if err := d.bufferRepo.UpdateBufferStatus(*buffer); err != nil {
 		return err
 	}
 
@@ -93,8 +100,7 @@ func (d *ServiceImpl) UpdateBufferList(buffer *basemodel.Buffer) error {
 
 // IsIPAlreadyUsed 检查指定的 IP 是否已经被其他设备占用
 func (d *ServiceImpl) IsIPAlreadyUsed(ip string) (bool, error) {
-	// 调用 dao 层的相关方法检查 IP 是否已被使用
-	isUsed, err := d.dao.IsIPAlreadyUsed(ip)
+	isUsed, err := d.deviceRepo.IsIPAlreadyUsed(ip)
 	if err != nil {
 		// 如果查询出错，返回错误
 		return false, err
@@ -106,8 +112,7 @@ func (d *ServiceImpl) IsIPAlreadyUsed(ip string) (bool, error) {
 
 // IsLocationAlreadyUsed 检查指定的 location 是否已经被其他设备占用
 func (d *ServiceImpl) IsLocationAlreadyUsed(location string) (bool, error) {
-	// 调用 dao 层的相关方法检查 IP 是否已被使用
-	isUsed, err := d.dao.IsLocationAlreadyUsed(location)
+	isUsed, err := d.deviceRepo.IsLocationAlreadyUsed(location)
 	if err != nil {
 		// 如果查询出错，返回错误
 		return false, err
@@ -118,20 +123,24 @@ func (d *ServiceImpl) IsLocationAlreadyUsed(location string) (bool, error) {
 }
 
 func (d *ServiceImpl) GetLiferList() (*dto.LifterDTO, error) {
-	lifterList, err := d.dao.GetLiferList()
+	lifters, err := d.lifterRepo.GetAllLifter()
 	if err != nil {
 		return nil, err
 	}
 
+	lifterList := make([]*basemodel.Lifter, 0, len(lifters))
+	for i := range lifters {
+		lifterList = append(lifterList, &lifters[i])
+	}
 	var lifterDTO = dto.LifterDTO{
-		LifterList: *lifterList,
+		LifterList: lifterList,
 	}
 
 	return &lifterDTO, nil
 }
 
 func (d *ServiceImpl) UpdateLifterList(lifter *basemodel.Lifter) error {
-	if err := d.dao.UpdateLifterList(lifter); err != nil {
+	if err := d.lifterRepo.UpdateLifterStatusByLifterID(*lifter); err != nil {
 		return err
 	}
 
@@ -147,7 +156,7 @@ func (d *ServiceImpl) GetPortByID(portID string) (basemodel.Port, error) {
 }
 
 func (d *ServiceImpl) UpdateBufferEnableStatus(buffer *basemodel.Buffer) error {
-	if err := d.dao.UpdateBufferList(buffer); err != nil {
+	if err := d.bufferRepo.UpdateBufferStatus(*buffer); err != nil {
 		return err
 	}
 	if buffer.EnableStatus != -1 {
@@ -178,7 +187,7 @@ func (d *ServiceImpl) UpdateBufferEnableStatus(buffer *basemodel.Buffer) error {
 }
 
 func (d *ServiceImpl) UpdateLifterEnableStatus(lifter *basemodel.Lifter) error {
-	if err := d.dao.UpdateLifterList(lifter); err != nil {
+	if err := d.lifterRepo.UpdateLifterStatusByLifterID(*lifter); err != nil {
 		return err
 	}
 	if lifter.EnableStatus != -1 {
@@ -349,7 +358,7 @@ func (d *ServiceImpl) UpdateRollerProductType(rollerID, materialType string) err
 }
 
 type ServiceImpl struct {
-	dao            v1.Dao
+	deviceRepo     repo.DeviceRepo
 	agvRepo        repo.AgvRepo
 	rollerRepo     repo.RollerRepo
 	bufferRepo     repo.BufferRepo
@@ -361,7 +370,7 @@ type ServiceImpl struct {
 }
 
 func NewDeviceServiceImpl(
-	dao v1.Dao,
+	deviceRepo repo.DeviceRepo,
 	agvRepo repo.AgvRepo,
 	rollerRepo repo.RollerRepo,
 	bufferRepo repo.BufferRepo,
@@ -372,7 +381,7 @@ func NewDeviceServiceImpl(
 	taskHandler *taskhandler.Service,
 ) *ServiceImpl {
 	return &ServiceImpl{
-		dao:            dao,
+		deviceRepo:     deviceRepo,
 		agvRepo:        agvRepo,
 		rollerRepo:     rollerRepo,
 		bufferRepo:     bufferRepo,
