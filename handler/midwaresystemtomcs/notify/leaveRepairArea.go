@@ -64,15 +64,15 @@ func LeaveRepairArea(c *gin.Context) {
 		log.Logger.Errorf("Failed to update the main task status to AgvMoving via snCodeScan err: %v \n", fireErr)
 	} else if !res.Applied {
 		log.Logger.Warnf("leave repair main transition ignored: %+v", res)
+	} else {
+		// 发送RCS，让agvContinue
+		status, message := rcs.RecoverTask(agvTask.AgvTaskID)
+		if !status {
+			log.Logger.Errorf("In repair area, send RCS for leave err: %v \n", message)
+			return
+		}
+		log.Logger.Infof("/LeaveRepairArea api execution completed")
 	}
-
-	// 发送RCS，让agvContinue
-	status, message := rcs.RecoverTask(agvTask.AgvTaskID)
-	if !status {
-		log.Logger.Errorf("In repair area, send RCS for leave err: %v \n", message)
-		return
-	}
-	log.Logger.Infof("/LeaveRepairArea api execution completed")
 
 	c.JSON(http.StatusOK, gin.H{
 		"reqCode": leaveRepairAreaDTO.ReqCode,

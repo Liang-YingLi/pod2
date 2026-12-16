@@ -104,40 +104,37 @@ func AgvCallback(context *gin.Context) {
 			// 更新主任务状态
 			res, fireErr := taskfsm.FireMain(stdctx.Background(), mainTask.MainTaskID, taskfsm.EvContinueCompleted, nil)
 			if fireErr != nil {
-				err = fireErr
-			}
-			if err != nil {
-				log.Logger.Errorf("Failed to update the main task status to AgvArrived.")
+				log.Logger.Errorf("Failed to update the main task status to Finished: %v", fireErr)
 			} else if !res.Applied {
 				log.Logger.Warnf("main task completion transition ignored: %+v", res)
-			}
-
-			// 更新Port的最新状态,解锁Port
-			if mainTask.TaskType != global.TestNgTaskDown { // 因为DownNg也共用"AgvContinue"，但又需要分开处理，不然"检查料口是否有任务"那边会锁住
-				portObj, _ := basedao.NewPortDao().GetPortByPortID(mainTask.PortID)
-				portObj.LOCK = global.UNLOCK
-				result := basedao.NewPortDao().UpdatePortTODB(portObj)
-				if result != nil {
-					log.Logger.Errorf("Failed to update the Port status in the Port table to UNCALL after the task is completed")
+			} else {
+				// 更新Port的最新状态,解锁Port
+				if mainTask.TaskType != global.TestNgTaskDown { // 因为DownNg也共用"AgvContinue"，但又需要分开处理，不然"检查料口是否有任务"那边会锁住
+					portObj, _ := basedao.NewPortDao().GetPortByPortID(mainTask.PortID)
+					portObj.LOCK = global.UNLOCK
+					result := basedao.NewPortDao().UpdatePortTODB(portObj)
+					if result != nil {
+						log.Logger.Errorf("Failed to update the Port status in the Port table to UNCALL after the task is completed")
+					}
 				}
-			}
 
-			// 更新AgvTask中状态
-			err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvContinueCompleted, nil)
-			if err != nil {
-				log.Logger.Errorf(err.Error())
-			}
-			log.Logger.Infof("Main Task Status: %s | AgvTask && MainTask Finished!\n", res.To)
+				// 更新AgvTask中状态
+				err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvContinueCompleted, nil)
+				if err != nil {
+					log.Logger.Errorf(err.Error())
+				}
+				log.Logger.Infof("Main Task Status: %s | AgvTask && MainTask Finished!\n", res.To)
 
-			//TODO 继续任务完成后更新了MainTask和AgvTask 的任务状态之后，还要重置agv的状态信息
-			//TODO 如果运行在任务在对接完成后就可以接新的任务，就要打断现有后续的任务，需要对先有任务状态进行更新确保正常结束，同时还要重新确定释放AGV的时机
-			agv, getErr := basedao.NewAgvDao().GetAgvByAgvID(agvTask.AgvCode)
-			if getErr != nil {
-				log.Logger.Errorf("Failed to obtain the AGV information!")
-			}
-			agv.Lock = global.UNLOCK // 无任务
-			if err = basedao.NewAgvDao().UpdateAgvStatus(agv); err != nil {
-				log.Logger.Errorf("There is an exception in resetting the status information of the AGV! ")
+				//TODO 继续任务完成后更新了MainTask和AgvTask 的任务状态之后，还要重置agv的状态信息
+				//TODO 如果运行在任务在对接完成后就可以接新的任务，就要打断现有后续的任务，需要对先有任务状态进行更新确保正常结束，同时还要重新确定释放AGV的时机
+				agv, getErr := basedao.NewAgvDao().GetAgvByAgvID(agvTask.AgvCode)
+				if getErr != nil {
+					log.Logger.Errorf("Failed to obtain the AGV information!")
+				}
+				agv.Lock = global.UNLOCK // 无任务
+				if err = basedao.NewAgvDao().UpdateAgvStatus(agv); err != nil {
+					log.Logger.Errorf("There is an exception in resetting the status information of the AGV! ")
+				}
 			}
 		} else if mainTask.Status == global.AgvMovingToRepair && agvTask.TaskStatus == global.AgvMovingToRepair {
 			// 更新agv的当前位置为维修区

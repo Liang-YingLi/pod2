@@ -2,8 +2,10 @@ package taskhandler
 
 import (
 	"context"
+	"fmt"
+	"gorm.io/gorm"
+	"pod2/db"
 	"pod2/db/dao/basedao"
-	"pod2/db/dao/taskdao"
 	"pod2/db/model/basemodel"
 	"pod2/db/model/taskmodel"
 	"pod2/db/model/vo"
@@ -41,46 +43,43 @@ func Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo
 
 	rcs.CancelIdleScheduleAgvTask(agvBody)
 
-	//更新任务数据AgvTask、RollerTask、TcsTask、MainTask
-	agvBool := UpdateAgvTask(updateAgvTaskData)
-	if !agvBool {
-		log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Agv sub-task was sent successfully. ")
-		return false, genTaskErrInfo
-	}
-
-	rollerBool := updateRollerTask(updateRollerTaskData)
-	if !rollerBool {
-		log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Roller sub-task was sent successfully. .")
-		return false, genTaskErrInfo
-	}
-
-	tcsBool := updateTcsTask(updateTcsTaskData)
-	if !tcsBool {
-		log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Tcs sub-task was sent successfully. .")
-		return false, genTaskErrInfo
-	}
-
-	// TODO 可以移到写入数据库操作前，如果不符合有的数据不用写入数据库 2024/06/06
-	result, err := taskfsm.FireMain(context.Background(), updateAgvTaskData.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
-		"agv_task_id":    updateAgvTaskData.AgvTaskCodeForm,
-		"roller_task_id": updateRollerTaskData.RollerTaskCodeForm,
-		"tcs_task_id":    updateTcsTaskData.TcsTaskCodeForm,
-		"rcs_start_time": time.Now(),
+	// 子任务记录与主任务状态必须在同一个事务里落库，避免主任务流转被并发
+	// 取消/重置拒绝后留下孤儿记录。
+	txErr := db.NewDB().WithContext(context.Background()).Transaction(func(tx *gorm.DB) error {
+		if err := createAgvTaskTx(tx, updateAgvTaskData); err != nil {
+			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Agv sub-task was sent successfully. ")
+			return err
+		}
+		if err := createRollerTaskTx(tx, updateRollerTaskData); err != nil {
+			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Roller sub-task was sent successfully. .")
+			return err
+		}
+		if err := createTcsTaskTx(tx, updateTcsTaskData); err != nil {
+			log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Tcs sub-task was sent successfully. .")
+			return err
+		}
+		result, err := taskfsm.FireMainTx(tx, updateAgvTaskData.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
+			"agv_task_id":    updateAgvTaskData.AgvTaskCodeForm,
+			"roller_task_id": updateRollerTaskData.RollerTaskCodeForm,
+			"tcs_task_id":    updateTcsTaskData.TcsTaskCodeForm,
+			"rcs_start_time": time.Now(),
+		})
+		if err != nil {
+			return err
+		}
+		if !result.Applied {
+			return fmt.Errorf("main task %s transition ignored: %+v", updateAgvTaskData.MainTaskID, result)
+		}
+		return nil
 	})
-	if err != nil {
-		log.Logger.Errorf("Failed to update the status of MainTask to MainTaskExecuting => | %s\n", err.Error())
+	if txErr != nil {
+		log.Logger.Errorf("Failed to update the status of MainTask to MainTaskExecuting => | %s\n", txErr.Error())
 		return false, genTaskErrInfo
 	}
-	if !result.Applied {
-		log.Logger.Errorf("Failed to update MainTask %s to AgvMoving: ignored=%v conflict=%v from=%s",
-			updateAgvTaskData.MainTaskID, result.Ignored, result.Conflict, result.From)
-		return false, genTaskErrInfo
-	}
-
 	return true, genTaskErrInfo
 }
 
-func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask) bool {
+func createAgvTaskTx(tx *gorm.DB, updateAgvTaskData rcs.UpdateAgvTask) error {
 	//更新MainTask中的 AGVTaskID， status：AgvMoving,RCSStartTime
 	if updateAgvTaskData.AgvTaskCodeForm != "" {
 		// 新增AgvTask
@@ -107,40 +106,36 @@ func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask) bool {
 		repairArea.UpdateTime = time.Now()
 
 		// Update the repair area in the database
-		repairAreaUpdateResult := basedao.NewRepairAreaDao().DB.Save(&repairArea)
+		repairAreaUpdateResult := tx.Save(&repairArea)
 		if repairAreaUpdateResult.Error != nil {
 			log.Logger.Errorf("Failed to save")
+			return repairAreaUpdateResult.Error
 		}
 
-		err := taskdao.NewAgvtaskdao().CreateAgvTask(agvTask)
+		err := tx.Create(&agvTask).Error
 		if err != nil {
-			if err := taskdao.NewAgvtaskdao().CreateAgvTask(agvTask); err != nil {
+			if err := tx.Create(&agvTask).Error; err != nil {
 				log.Logger.Errorf("Failed to add the Agv task to the AgvTask database => | %s\n", err.Error())
-				return false
+				return err
 			}
 
 			//更新AGV的任务状态，AGV真在执行任务
-			var agvObj basemodel.Agv
-			agvObj.AgvID = updateAgvTaskData.AgvCode
-			agvObj.Lock = global.LOCK
 			log.Logger.Infof("Start generating the AGV task, update the AGV status to Working, and set it to the locked state")
-			if err := basedao.NewAgvDao().UpdateAgvStatus(agvObj); err != nil {
+			if err := tx.Model(&basemodel.Agv{}).Where("agv_id = ?", updateAgvTaskData.AgvCode).Update("lock", global.LOCK).Error; err != nil {
 				log.Logger.Errorf("Fail |=>Update the latest status of the AGV: Failed to update the task status in the AGV table => | %s\n", err.Error())
-				return false
+				return err
 			}
-
-			return true
 		}
-
-		return true
+		return nil
 	}
-	return false
+	return fmt.Errorf("empty agv task code")
 }
 
-func updateRollerTask(updateRollerTaskData roller.UpdateRollerTask) bool {
+func createRollerTaskTx(tx *gorm.DB, updateRollerTaskData roller.UpdateRollerTask) error {
 	if updateRollerTaskData.RollerTaskCodeForm != "" {
 		//判断RollerTask中是否存在该记录
-		err := taskdao.NewRollertaskdao().GetFirstRollerTask(updateRollerTaskData.RollerTaskCodeForm)
+		var existing taskmodel.RollerTask
+		err := tx.Model(&taskmodel.RollerTask{}).Where("roller_task_id = ?", updateRollerTaskData.RollerTaskCodeForm).First(&existing).Error
 		if err != nil {
 			// 新增RollerTask
 			var rollerTask taskmodel.RollerTask
@@ -153,19 +148,17 @@ func updateRollerTask(updateRollerTaskData roller.UpdateRollerTask) bool {
 			rollerTask.FinishFloors = updateRollerTaskData.FinishFloors
 			rollerTask.CreateTime = time.Now()
 			rollerTask.UpdateTime = time.Now()
-			if err = taskdao.NewRollertaskdao().CreateRollerTask(rollerTask); err != nil {
+			if err = tx.Create(&rollerTask).Error; err != nil {
 				log.Logger.Errorf("Failed to add a new Roller task to the RollerTask database => | %s\n", err.Error())
-				return false
+				return err
 			}
 		}
-
-		return true
+		return nil
 	}
-
-	return false
+	return fmt.Errorf("empty roller task code")
 }
 
-func updateTcsTask(updateTcsTaskData tcs.UpdateTcsTask) bool {
+func createTcsTaskTx(tx *gorm.DB, updateTcsTaskData tcs.UpdateTcsTask) error {
 	if updateTcsTaskData.TcsTaskCodeForm != "" {
 		// 新增TcsTask
 		var tcsTask taskmodel.TcsTask
@@ -180,14 +173,12 @@ func updateTcsTask(updateTcsTaskData tcs.UpdateTcsTask) bool {
 		tcsTask.MainTaskID = updateTcsTaskData.MainTaskID
 		tcsTask.CreateTime = time.Now()
 		tcsTask.UpdateTime = time.Now()
-		err := taskdao.NewTcstaskdao().CreateTcsTask(tcsTask)
+		err := tx.Create(&tcsTask).Error
 		if err != nil {
 			log.Logger.Errorf("Failed to add a new Tcs task to the TcsTask database => | %s\n", err.Error())
-			return false
+			return err
 		}
-
-		return true
+		return nil
 	}
-
-	return false
+	return fmt.Errorf("empty tcs task code")
 }

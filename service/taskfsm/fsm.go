@@ -132,6 +132,7 @@ var mainStates = []string{
 }
 
 var agvStates = []string{
+	"", // legacy status written by the removed SyncAgvTaskStatus path
 	taskstatus.AgvMoving,
 	taskstatus.AgvArrived,
 	taskstatus.AgvContinue,
@@ -249,6 +250,20 @@ type Result struct {
 	Applied  bool
 	Ignored  bool
 	Conflict bool
+}
+
+// IsIgnoredNoop reports whether a rejected transition is just an idempotent
+// no-op (the entity is already in the terminal state the event would write).
+// Other rejected transitions are real failures and must not be treated as
+// success by callers.
+func IsIgnoredNoop(event Event, from string) bool {
+	switch event {
+	case EvCancelled:
+		return from == taskstatus.Failed
+	case EvAbortedFinished, EvContinueCompleted:
+		return from == taskstatus.DeviceTaskStatus4Finished
+	}
+	return false
 }
 
 // ApplyMain updates an in-memory task copy after a successful FireMain. It is

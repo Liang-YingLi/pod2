@@ -80,6 +80,7 @@ func TestAgvMachineTransitions(t *testing.T) {
 		{"AgvContinue", EvContinueCompleted, "Finished", true},
 		{"Finished", EvCancelled, "Failed", true},
 		{"Failed", EvAbortedFinished, "Finished", true},
+		{"", EvCancelled, "Failed", true}, // legacy empty status is still cancellable
 		{"Finished", EvArrivedAtPort, "", false},
 	}
 	for _, tc := range cases {
@@ -276,6 +277,21 @@ func TestConstructorsSetInitialStates(t *testing.T) {
 	}
 	if got := NewTcsTask(taskmodel.TcsTask{}).PortTaskStatus; got != taskstatus.DeviceTaskStatus4Ready {
 		t.Errorf("NewTcsTask status = %q, want %q", got, taskstatus.DeviceTaskStatus4Ready)
+	}
+}
+
+func TestIgnoredNoopClassification(t *testing.T) {
+	if !IsIgnoredNoop(EvCancelled, "Failed") {
+		t.Error("cancelling an already Failed task should be an idempotent no-op")
+	}
+	if !IsIgnoredNoop(EvAbortedFinished, "Finished") {
+		t.Error("finishing an already Finished task should be an idempotent no-op")
+	}
+	if IsIgnoredNoop(EvCancelled, "Finished") {
+		t.Error("an unexpected rejected cancellation must not be reported as success")
+	}
+	if IsIgnoredNoop(EvContinueCompleted, "Failed") {
+		t.Error("a rejected continue-completion from Failed must not be reported as success")
 	}
 }
 

@@ -2,7 +2,9 @@ package repair
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"gorm.io/gorm"
 	"pod2/db/dao/basedao"
 	"pod2/db/model/taskmodel"
 	"pod2/global"
@@ -16,13 +18,16 @@ import (
 func AreaWithAgvUpdata(agvTask taskmodel.AgvTask, event taskfsm.Event, fields map[string]interface{}) error {
 	res, err := taskfsm.FireAgv(context.Background(), agvTask.AgvTaskID, event, fields)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
 		return err
 	}
 	if !res.Applied {
-		if res.Ignored {
+		if res.Ignored && taskfsm.IsIgnoredNoop(event, res.From) {
 			return nil
 		}
-		return fmt.Errorf("agv task %s transition %s ignored: %+v", agvTask.AgvTaskID, event, res)
+		return fmt.Errorf("agv task %s transition %s rejected: %+v", agvTask.AgvTaskID, event, res)
 	}
 
 	// Step 1: Check for DownNg task and update TaskNum accordingly

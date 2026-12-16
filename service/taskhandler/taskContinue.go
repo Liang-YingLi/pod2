@@ -35,8 +35,10 @@ func SendTaskContinue() {
 		res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, mainEvent, nil)
 		if fireErr != nil {
 			log.Logger.Errorf("There is an exception when updating the main task status to AgvContinue:%s\n", fireErr.Error())
+			continue
 		} else if !res.Applied {
 			log.Logger.Warnf("main task continue transition ignored: %+v", res)
+			continue
 		}
 
 		// 更新AgvTask 任务状态 status:AgvContinue

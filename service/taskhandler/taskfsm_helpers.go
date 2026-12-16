@@ -2,6 +2,9 @@ package taskhandler
 
 import (
 	"context"
+	"errors"
+
+	"gorm.io/gorm"
 
 	"pod2/db/model/taskmodel"
 	"pod2/log"
@@ -28,11 +31,14 @@ func fireMainEvent(task *taskmodel.MainTask, event taskfsm.Event, fields map[str
 func fireTcsEvent(task *taskmodel.TcsTask, event taskfsm.Event, fields map[string]interface{}) bool {
 	res, err := taskfsm.FireTcs(context.Background(), task.TcsTaskID, event, fields)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true
+		}
 		log.Logger.Errorf("tcs task %s transition %s failed: %v", task.TcsTaskID, event, err)
 		return false
 	}
 	if !res.Applied {
-		if res.Ignored {
+		if res.Ignored && taskfsm.IsIgnoredNoop(event, res.From) {
 			return true
 		}
 		log.Logger.Debugf("tcs task %s transition %s ignored: %+v", task.TcsTaskID, event, res)
@@ -45,11 +51,14 @@ func fireTcsEvent(task *taskmodel.TcsTask, event taskfsm.Event, fields map[strin
 func fireRollerEvent(task *taskmodel.RollerTask, event taskfsm.Event, fields map[string]interface{}) bool {
 	res, err := taskfsm.FireRoller(context.Background(), task.RollerTaskID, event, fields)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return true
+		}
 		log.Logger.Errorf("roller task %s transition %s failed: %v", task.RollerTaskID, event, err)
 		return false
 	}
 	if !res.Applied {
-		if res.Ignored {
+		if res.Ignored && taskfsm.IsIgnoredNoop(event, res.From) {
 			return true
 		}
 		log.Logger.Debugf("roller task %s transition %s ignored: %+v", task.RollerTaskID, event, res)
