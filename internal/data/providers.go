@@ -38,6 +38,7 @@ var ProviderSet = wire.NewSet(
 	NewAgvTransitionRepo,
 	NewPortDemandRepo,
 	NewTaskMigrationRepo,
+	NewAuthRepo,
 )
 
 func NewAgvRepo(db *gorm.DB) repo.AgvRepo {

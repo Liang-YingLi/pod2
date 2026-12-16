@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	webauth "pod2/internal/biz/webui/auth"
 	"pod2/internal/pkg/httpresp"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/manual"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/notify"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/plc"
 	"pod2/internal/server/http/callback/v1/rcs"
 	aV1 "pod2/internal/server/http/webui/alarm/v1"
+	authhttp "pod2/internal/server/http/webui/auth"
 	dV1 "pod2/internal/server/http/webui/device/v1"
 	taskhttp "pod2/internal/server/http/webui/task"
 	"pod2/middleware"
@@ -19,6 +21,8 @@ type RouterDeps struct {
 	TaskHandler      *taskhttp.Handler
 	DeviceController *dV1.DeviceController
 	AlarmController  *aV1.AlarmController
+	AuthService      *webauth.Service
+	AuthHandler      *authhttp.Handler
 	RcsHandler       *rcs.Handler
 	NotifyHandler    *notify.Handler
 	ManualHandler    *manual.Handler
@@ -63,43 +67,62 @@ func InitRouter(deps RouterDeps) {
 	r.POST("/api/v1/mcs/plc/autoTaskAbort", deps.PlcHandler.AutoTaskAbort) // lifter特有，任务中断
 
 	//////////////////////////////////// webui ////////////////////////////////
-	deviceRouter := r.Group("/api/v1/webUI/device")
+	webui := r.Group("/api/v1/webUI")
+	webui.POST("/auth/login", httpresp.Handle(deps.AuthHandler.Login))
+
+	authed := webui.Group("")
+	authed.Use(middleware.RequireAuth(deps.AuthService), middleware.AuditWebUIMutation(deps.AuthService))
 	{
-		deviceController := deps.DeviceController
+		authRouter := authed.Group("/auth")
 		{
-			deviceRouter.GET("/getRollerList", httpresp.Handle(deviceController.GetRollerList))
-			deviceRouter.POST("/updateRollerList", httpresp.Handle(deviceController.UpdateRollerList))
-			//deviceRouter.POST("/updateRollerLocation", deviceController.UpdateRollerLocation)
-			//deviceRouter.POST("/UpdateRollerIp", deviceController.UpdateRollerIP)
-			deviceRouter.POST("/updateRollerIPOrLocation", httpresp.Handle(deviceController.UpdateRollerIPOrLocation))
-			deviceRouter.POST("/updateRollerLimit", httpresp.Handle(deviceController.UpdateRollerLimit))
-			deviceRouter.POST("/updateRollerProductType", httpresp.Handle(deviceController.UpdateRollerProductType))
-
-			deviceRouter.GET("/getBufferList", httpresp.Handle(deviceController.GetBufferList))
-			deviceRouter.POST("/updateBufferList", httpresp.Handle(deviceController.UpdateBufferList))
-			deviceRouter.POST("/updateBufferIpOrLocation", httpresp.Handle(deviceController.UpdateBufferIPOrLocation))
-
-			deviceRouter.GET("/getFALocation", httpresp.Handle(deviceController.GetFALocation))
-			deviceRouter.POST("/updateFALocation", httpresp.Handle(deviceController.UpdateFALocation))
-
-			deviceRouter.GET("/getLiferList", httpresp.Handle(deviceController.GetLifterList))
-			deviceRouter.POST("/updateLifterList", httpresp.Handle(deviceController.UpdateLifterList))
-			deviceRouter.POST("/updateLifterIpOrLocation", httpresp.Handle(deviceController.UpdateLifterIPAndLocation))
+			authRouter.GET("/profile", httpresp.Handle(deps.AuthHandler.Profile))
+			authRouter.POST("/logout", httpresp.Handle(deps.AuthHandler.Logout))
+			authRouter.POST("/changePassword", httpresp.Handle(deps.AuthHandler.ChangePassword))
 		}
-	}
 
-	taskRouter := r.Group("/api/v1/webUI/task")
-	{
+		userRouter := authed.Group("/user")
+		userRouter.Use(middleware.RequireAnyRole(webauth.RoleAdmin))
+		{
+			userRouter.GET("/list", httpresp.Handle(deps.AuthHandler.ListUsers))
+			userRouter.POST("/create", httpresp.Handle(deps.AuthHandler.CreateUser))
+			userRouter.POST("/disable", httpresp.Handle(deps.AuthHandler.DisableUser))
+			userRouter.POST("/enable", httpresp.Handle(deps.AuthHandler.EnableUser))
+			userRouter.POST("/resetPassword", httpresp.Handle(deps.AuthHandler.ResetPassword))
+		}
+
+		deviceRouter := authed.Group("/device")
+		{
+			deviceController := deps.DeviceController
+			deviceRouter.GET("/getRollerList", httpresp.Handle(deviceController.GetRollerList))
+			deviceRouter.GET("/getBufferList", httpresp.Handle(deviceController.GetBufferList))
+			deviceRouter.GET("/getFALocation", httpresp.Handle(deviceController.GetFALocation))
+			deviceRouter.GET("/getLiferList", httpresp.Handle(deviceController.GetLifterList))
+
+			deviceWrite := deviceRouter.Group("")
+			deviceWrite.Use(middleware.RequireAnyRole(webauth.RoleAdmin))
+			deviceWrite.POST("/updateRollerList", httpresp.Handle(deviceController.UpdateRollerList))
+			deviceWrite.POST("/updateRollerIPOrLocation", httpresp.Handle(deviceController.UpdateRollerIPOrLocation))
+			deviceWrite.POST("/updateRollerLimit", httpresp.Handle(deviceController.UpdateRollerLimit))
+			deviceWrite.POST("/updateRollerProductType", httpresp.Handle(deviceController.UpdateRollerProductType))
+			deviceWrite.POST("/updateBufferList", httpresp.Handle(deviceController.UpdateBufferList))
+			deviceWrite.POST("/updateBufferIpOrLocation", httpresp.Handle(deviceController.UpdateBufferIPOrLocation))
+			deviceWrite.POST("/updateFALocation", httpresp.Handle(deviceController.UpdateFALocation))
+			deviceWrite.POST("/updateLifterList", httpresp.Handle(deviceController.UpdateLifterList))
+			deviceWrite.POST("/updateLifterIpOrLocation", httpresp.Handle(deviceController.UpdateLifterIPAndLocation))
+		}
+
+		taskRouter := authed.Group("/task")
 		{
 			taskRouter.POST("/getMainTaskList", httpresp.Handle(deps.TaskHandler.GetMainTaskList))
-			taskRouter.POST("/resetMainTaskList", httpresp.Handle(deps.TaskHandler.ResetMainTask))
 			taskRouter.GET("/getTimeLimit", httpresp.Handle(deps.TaskHandler.GetTimeLimit))
-			taskRouter.POST("/updateTimeLimit", httpresp.Handle(deps.TaskHandler.UpdateTimeLimit))
-		}
-	}
 
-	alarmRouter := r.Group("/api/v1/webUI/alarm")
-	{
+			taskWrite := taskRouter.Group("")
+			taskWrite.Use(middleware.RequireAnyRole(webauth.RoleOperator, webauth.RoleAdmin))
+			taskWrite.POST("/resetMainTaskList", httpresp.Handle(deps.TaskHandler.ResetMainTask))
+			taskWrite.POST("/updateTimeLimit", httpresp.Handle(deps.TaskHandler.UpdateTimeLimit))
+		}
+
+		alarmRouter := authed.Group("/alarm")
 		{
 			alarmRouter.GET("/getAlarmList", httpresp.Handle(deps.AlarmController.GetAlarmList))
 		}

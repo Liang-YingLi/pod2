@@ -28,12 +28,12 @@ func IsValidAddressCode(code string) bool {
 }
 
 // 更新设备IP和Location的API
-func (d *DeviceController) UpdateBufferIPOrLocation(c *gin.Context) (string, any, error) {
+func (d *DeviceController) UpdateBufferIPOrLocation(c *gin.Context) (string, error) {
 	var requestParam dto.UpdateBufferIPOrLocationRequest
 
 	// 绑定请求体
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return "", apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	var success = 0
@@ -41,14 +41,14 @@ func (d *DeviceController) UpdateBufferIPOrLocation(c *gin.Context) (string, any
 	if requestParam.IP != "" {
 		// 1. 校验IP格式
 		if !IsValidIP(requestParam.IP) {
-			return requestParam.ReqCode, nil, apperr.New(apperr.InvalidParams, "Invalid IP format：IP standard format is xxx.xxx.xxx.xxx, where each xxx is an integer between 0 and 255")
+			return "", apperr.New(apperr.InvalidParams, "Invalid IP format：IP standard format is xxx.xxx.xxx.xxx, where each xxx is an integer between 0 and 255")
 		}
 		isUsed, err := d.Service.IsIPAlreadyUsed(requestParam.IP)
 		if err != nil {
-			return requestParam.ReqCode, nil, apperr.Internal(err)
+			return "", apperr.Internal(err)
 		}
 		if isUsed {
-			return requestParam.ReqCode, nil, apperr.New(apperr.ResourceConflict, "IP is already in use by another device")
+			return "", apperr.New(apperr.ResourceConflict, "IP is already in use by another device")
 		}
 
 		// 5. 创建更新的数据对象
@@ -59,7 +59,7 @@ func (d *DeviceController) UpdateBufferIPOrLocation(c *gin.Context) (string, any
 
 		// 6. 更新设备IP
 		if err := d.Service.UpdateBufferList(&buffer); err != nil {
-			return requestParam.ReqCode, nil, apperr.Internal(err)
+			return "", apperr.Internal(err)
 		}
 
 		success = 1
@@ -67,18 +67,18 @@ func (d *DeviceController) UpdateBufferIPOrLocation(c *gin.Context) (string, any
 
 	if requestParam.Location != "" {
 		if !IsValidAddressCode(requestParam.Location) {
-			return requestParam.ReqCode, nil, apperr.New(apperr.InvalidParams, "Invalid Position format：Please ensure that the format is six digits followed by two uppercase English letters and then another six digits")
+			return "", apperr.New(apperr.InvalidParams, "Invalid Position format：Please ensure that the format is six digits followed by two uppercase English letters and then another six digits")
 		}
 
 		if err := d.Service.UpdateBufferLocation(requestParam.MachineName, requestParam.AddressType, requestParam.Location); err != nil {
-			return requestParam.ReqCode, nil, err
+			return "", err
 		}
-		return requestParam.ReqCode, "", nil
+		return "", nil
 	}
 
 	if success == 1 {
-		return requestParam.ReqCode, "", nil
+		return "", nil
 	}
 
-	return requestParam.ReqCode, nil, apperr.New(apperr.InvalidParams, "ip 和 location 不能同时为空")
+	return "", apperr.New(apperr.InvalidParams, "ip 和 location 不能同时为空")
 }

@@ -1,8 +1,10 @@
 package basedao
 
 import (
+	"errors"
 	"time"
 
+	"pod2/internal/biz/repo"
 	"pod2/internal/model/basemodel"
 
 	"gorm.io/gorm"
@@ -19,38 +21,42 @@ func NewLifterStatusDao(database *gorm.DB) *LifterStatusDao {
 func (lifterStatusDao *LifterStatusDao) CreateLifterStatus(lifterStatus basemodel.LifterStatus) error {
 	lifterStatus.CreateTime = time.Now()
 	lifterStatus.UpdateTime = time.Now()
-	result := lifterStatusDao.DB.Create(&lifterStatus)
-	// 检查是否有错误发生
-	if result.Error != nil {
-		return result.Error
+	if err := lifterStatusDao.DB.Create(&lifterStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (lifterStatusDao *LifterStatusDao) ExistLifterStatusByDeviceID(DeviceID string) error {
 	var lifterStatus basemodel.LifterStatus
-	result := lifterStatusDao.DB.Where("device_id = ?", DeviceID).First(&lifterStatus)
-	if result.Error != nil {
-		return translateError(result.Error)
+	if err := lifterStatusDao.DB.Where("device_id = ?", DeviceID).First(&lifterStatus).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return repo.ErrNotFound
+		}
+		return err
 	}
+
 	return nil
 }
 
 func (lifterStatusDao *LifterStatusDao) UpdateLifterStatusToDB(lifterStatus basemodel.LifterStatus) error {
 	lifterStatus.UpdateTime = time.Now()
-	result := lifterStatusDao.DB.Model(&lifterStatus).Where("device_id = ?", lifterStatus.DeviceID).Updates(lifterStatus)
-	//.Select("*")
-	if result.Error != nil {
-		return result.Error
+	if err := lifterStatusDao.DB.Model(&lifterStatus).Where("device_id = ?", lifterStatus.DeviceID).Updates(lifterStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (lifterStatusDao *LifterStatusDao) GetByLifterID(lifterID string) (basemodel.LifterStatus, error) {
 	var lifterStatus basemodel.LifterStatus
-	result := lifterStatusDao.DB.Where("device_id = ?", lifterID).First(&lifterStatus)
-	if result.Error != nil {
-		return lifterStatus, translateError(result.Error)
+	if err := lifterStatusDao.DB.Where("device_id = ?", lifterID).First(&lifterStatus).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return lifterStatus, repo.ErrNotFound
+		}
+		return lifterStatus, err
 	}
+
 	return lifterStatus, nil
 }

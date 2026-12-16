@@ -1,8 +1,10 @@
 package basedao
 
 import (
+	"errors"
 	"time"
 
+	"pod2/internal/biz/repo"
 	"pod2/internal/model/basemodel"
 	"pod2/log"
 
@@ -20,19 +22,21 @@ func NewBufferStatusDao(database *gorm.DB) *BufferStatusDao {
 func (bufferStatusDao *BufferStatusDao) CreateBufferStatus(bufferStatus basemodel.BufferStatus) error {
 	bufferStatus.CreateTime = time.Now()
 	bufferStatus.UpdateTime = time.Now()
-	result := bufferStatusDao.DB.Create(&bufferStatus)
-	// 检查是否有错误发生
-	if result.Error != nil {
-		return result.Error
+	if err := bufferStatusDao.DB.Create(&bufferStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (bufferStatusDao *BufferStatusDao) ExistBufferStatusByDeviceID(DeviceID string) error {
 	var bufferStatus basemodel.BufferStatus
 	result := bufferStatusDao.DB.Where("device_id = ?", DeviceID).First(&bufferStatus)
-	if result.Error != nil {
-		return translateError(result.Error)
+	if err := result.Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return repo.ErrNotFound
+		}
+		return err
 	}
 
 	log.Logger.Infof("ExistBufferStatusByDeviceID for the number of rows affected：%v", result.RowsAffected)
@@ -41,18 +45,21 @@ func (bufferStatusDao *BufferStatusDao) ExistBufferStatusByDeviceID(DeviceID str
 
 func (bufferStatusDao *BufferStatusDao) UpdateBufferStatusToDB(bufferStatus basemodel.BufferStatus) error {
 	bufferStatus.UpdateTime = time.Now()
-	result := bufferStatusDao.DB.Model(&bufferStatus).Where("device_id = ?", bufferStatus.DeviceID).Updates(bufferStatus)
-	if result.Error != nil {
-		return result.Error
+	if err := bufferStatusDao.DB.Model(&bufferStatus).Where("device_id = ?", bufferStatus.DeviceID).Updates(bufferStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (bufferStatusDao *BufferStatusDao) GetByDeviceID(DeviceID string) (basemodel.BufferStatus, error) {
 	var bufferStatus basemodel.BufferStatus
-	result := bufferStatusDao.DB.Where("device_id = ?", DeviceID).First(&bufferStatus)
-	if result.Error != nil {
-		return bufferStatus, translateError(result.Error)
+	if err := bufferStatusDao.DB.Where("device_id = ?", DeviceID).First(&bufferStatus).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return bufferStatus, repo.ErrNotFound
+		}
+		return bufferStatus, err
 	}
+
 	return bufferStatus, nil
 }

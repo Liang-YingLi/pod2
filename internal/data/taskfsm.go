@@ -84,9 +84,10 @@ func fire(tx *gorm.DB, m *taskfsm.Machine, id string, event taskfsm.Event, field
 	update := tx.Table(m.Table).
 		Where(statusWhere(m.IDField, m.StatusField), id, current).
 		Updates(updates)
-	if update.Error != nil {
-		return res, update.Error
+	if err := update.Error; err != nil {
+		return res, err
 	}
+
 	if update.RowsAffected == 0 {
 		// The row is locked, so a concurrent writer cannot have changed the
 		// status. A zero count here means the transition was a self-transition

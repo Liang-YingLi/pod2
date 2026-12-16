@@ -12,10 +12,10 @@ import (
 	"pod2/log"
 )
 
-func (d *DeviceController) GetBufferList(c *gin.Context) (string, any, error) {
+func (d *DeviceController) GetBufferList(c *gin.Context) ([]*vo.BufferVO, error) {
 	bufferList, err := d.Service.GetBufferList()
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Internal(err)
+		return nil, apperr.Internal(err)
 	}
 
 	for _, buffer := range bufferList.BufferList {
@@ -28,7 +28,7 @@ func (d *DeviceController) GetBufferList(c *gin.Context) (string, any, error) {
 		bufferVOList = append(bufferVOList, bufferVO)
 	}
 
-	return c.Query("reqCode"), bufferVOList, nil
+	return bufferVOList, nil
 }
 
 func (d *DeviceController) getBufferListRespond(buffer *basemodel.Buffer) *vo.BufferVO {

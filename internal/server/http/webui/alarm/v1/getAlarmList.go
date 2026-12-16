@@ -10,10 +10,10 @@ import (
 	"pod2/internal/server/http/webui/alarm/v1/vo"
 )
 
-func (a *AlarmController) GetAlarmList(c *gin.Context) (string, any, error) {
+func (a *AlarmController) GetAlarmList(c *gin.Context) ([]*vo.AlarmVo, error) {
 	alarmList, err := a.Service.GetAlarmList()
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Internal(err)
+		return nil, apperr.Internal(err)
 	}
 
 	var alarmVOList []*vo.AlarmVo
@@ -21,7 +21,7 @@ func (a *AlarmController) GetAlarmList(c *gin.Context) (string, any, error) {
 		alarmVOList = append(alarmVOList, a.getAlarmListRespond(alarm)...)
 	}
 
-	return c.Query("reqCode"), alarmVOList, nil
+	return alarmVOList, nil
 }
 
 func (a *AlarmController) getAlarmListRespond(alarm *basemodel.DeviceWarningAlarm) []*vo.AlarmVo {

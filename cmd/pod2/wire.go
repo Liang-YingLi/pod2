@@ -15,6 +15,7 @@ import (
 	"pod2/internal/biz/tcs"
 	alarmservice "pod2/internal/biz/webui/alarm"
 	alarmserviceimpl "pod2/internal/biz/webui/alarm/impl"
+	webauth "pod2/internal/biz/webui/auth"
 	deviceservice "pod2/internal/biz/webui/device/service/v1"
 	deviceserviceimpl "pod2/internal/biz/webui/device/service/v1/impl"
 	"pod2/internal/data"
@@ -26,6 +27,7 @@ import (
 	"pod2/internal/server/http/callback/midwaresystemtomcs/plc"
 	callbackrcs "pod2/internal/server/http/callback/v1/rcs"
 	alarmcontroller "pod2/internal/server/http/webui/alarm/v1"
+	authhttp "pod2/internal/server/http/webui/auth"
 	devicecontroller "pod2/internal/server/http/webui/device/v1"
 	taskhttp "pod2/internal/server/http/webui/task"
 )
@@ -41,6 +43,8 @@ func wireApp() (*App, func(), error) {
 		devicecontroller.NewDeviceController,
 		alarmserviceimpl.NewAlarmServiceImpl,
 		alarmcontroller.NewAlarmController,
+		webauth.NewService,
+		authhttp.NewHandler,
 		roller.NewService,
 		tcs.NewService,
 		servicesrcs.NewService,

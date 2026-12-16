@@ -11,10 +11,10 @@ import (
 	"pod2/internal/server/http/webui/device/v1/vo"
 )
 
-func (d *DeviceController) GetLifterList(c *gin.Context) (string, any, error) {
+func (d *DeviceController) GetLifterList(c *gin.Context) ([]*vo.LifterVO, error) {
 	lifterList, err := d.Service.GetLiferList()
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Internal(err)
+		return nil, apperr.Internal(err)
 	}
 
 	var lifterVOList []*vo.LifterVO
@@ -23,7 +23,7 @@ func (d *DeviceController) GetLifterList(c *gin.Context) (string, any, error) {
 		lifterVOList = append(lifterVOList, lifterVO)
 	}
 
-	return c.Query("reqCode"), lifterVOList, nil
+	return lifterVOList, nil
 }
 
 func (d *DeviceController) getLifterListRespond(lifter *basemodel.Lifter) *vo.LifterVO {

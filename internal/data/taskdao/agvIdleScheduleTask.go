@@ -1,10 +1,12 @@
 package taskdao
 
 import (
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
 
+	"pod2/internal/biz/repo"
 	"pod2/internal/model/taskmodel"
 )
 
@@ -19,9 +21,11 @@ func NewAgvIdleScheduleTaskDao(database *gorm.DB) *AgvIdleScheduleTaskDao {
 func (a *AgvIdleScheduleTaskDao) GetByAgvTaskID(agvTaskID string) (taskmodel.AgvIdleScheduleTask, error) {
 	var agvIdleScheduleTask taskmodel.AgvIdleScheduleTask
 
-	tx := a.DB.Where("agv_task_id = ?", agvTaskID).First(&agvIdleScheduleTask)
-	if tx.Error != nil {
-		return agvIdleScheduleTask, translateError(tx.Error)
+	if err := a.DB.Where("agv_task_id = ?", agvTaskID).First(&agvIdleScheduleTask).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return agvIdleScheduleTask, repo.ErrNotFound
+		}
+		return agvIdleScheduleTask, err
 	}
 
 	return agvIdleScheduleTask, nil
@@ -30,18 +34,19 @@ func (a *AgvIdleScheduleTaskDao) GetByAgvTaskID(agvTaskID string) (taskmodel.Agv
 func (a *AgvIdleScheduleTaskDao) GetByAgvCodeAndTaskStatus(agvCode string, taskStatus string) (taskmodel.AgvIdleScheduleTask, error) {
 	var agvIdleScheduleTask taskmodel.AgvIdleScheduleTask
 
-	tx := a.DB.Where("agv_code = ? and task_status = ?", agvCode, taskStatus).First(&agvIdleScheduleTask)
-	if tx.Error != nil {
-		return agvIdleScheduleTask, translateError(tx.Error)
+	if err := a.DB.Where("agv_code = ? and task_status = ?", agvCode, taskStatus).First(&agvIdleScheduleTask).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return agvIdleScheduleTask, repo.ErrNotFound
+		}
+		return agvIdleScheduleTask, err
 	}
 
 	return agvIdleScheduleTask, nil
 }
 
 func (a *AgvIdleScheduleTaskDao) Create(agvIdleScheduleTask taskmodel.AgvIdleScheduleTask) error {
-	tx := a.DB.Create(&agvIdleScheduleTask)
-	if tx.Error != nil {
-		return tx.Error
+	if err := a.DB.Create(&agvIdleScheduleTask).Error; err != nil {
+		return err
 	}
 
 	return nil
@@ -49,9 +54,8 @@ func (a *AgvIdleScheduleTaskDao) Create(agvIdleScheduleTask taskmodel.AgvIdleSch
 
 // 永久删除
 func (a *AgvIdleScheduleTaskDao) DeleteByAgvTaskID(agvTaskID string) error {
-	tx := a.DB.Unscoped().Where("agv_task_id = ?", agvTaskID).Delete(&taskmodel.AgvIdleScheduleTask{})
-	if tx.Error != nil {
-		return tx.Error
+	if err := a.DB.Unscoped().Where("agv_task_id = ?", agvTaskID).Delete(&taskmodel.AgvIdleScheduleTask{}).Error; err != nil {
+		return err
 	}
 
 	return nil
@@ -60,9 +64,8 @@ func (a *AgvIdleScheduleTaskDao) DeleteByAgvTaskID(agvTaskID string) error {
 func (a *AgvIdleScheduleTaskDao) UpdateByAgvTaskID(agvIdleScheduleTask taskmodel.AgvIdleScheduleTask) error {
 	agvIdleScheduleTask.UpdateTime = time.Now()
 
-	tx := a.DB.Model(&agvIdleScheduleTask).Where("agv_task_id = ?", agvIdleScheduleTask.AgvTaskID).Updates(agvIdleScheduleTask)
-	if tx.Error != nil {
-		return tx.Error
+	if err := a.DB.Model(&agvIdleScheduleTask).Where("agv_task_id = ?", agvIdleScheduleTask.AgvTaskID).Updates(agvIdleScheduleTask).Error; err != nil {
+		return err
 	}
 
 	return nil

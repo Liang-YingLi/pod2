@@ -38,20 +38,24 @@ func (s *AgvTransition) AdvanceAgvTask(ctx context.Context, agvTask taskmodel.Ag
 			return nil
 		}
 		var repairArea basemodel.RepairArea
-		err = tx.Where("repair_location = ? AND deleted_time is NULL", agvTask.ManualRepairPosition.PositionCode).First(&repairArea).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
+		if err := tx.Where("repair_location = ? AND deleted_time is NULL", agvTask.ManualRepairPosition.PositionCode).First(&repairArea).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
 			return err
 		}
+
 		repairArea.TaskNum += delta
-		return tx.Model(&basemodel.RepairArea{}).
+		if err := tx.Model(&basemodel.RepairArea{}).
 			Where("id = ?", repairArea.ID).
 			Updates(map[string]interface{}{
 				"task_num":    repairArea.TaskNum,
 				"update_time": time.Now(),
-			}).Error
+			}).Error; err != nil {
+			return err
+		}
+
+		return nil
 	})
 	return result, err
 }

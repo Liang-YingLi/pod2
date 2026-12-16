@@ -12,10 +12,10 @@ import (
 	"pod2/log"
 )
 
-func (d *DeviceController) GetRollerList(c *gin.Context) (string, any, error) {
+func (d *DeviceController) GetRollerList(c *gin.Context) ([]*vo.RollerVO, error) {
 	rollerList, err := d.Service.GetRollerList()
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Internal(err)
+		return nil, apperr.Internal(err)
 	}
 
 	for _, Roller := range rollerList.RollerList {
@@ -28,7 +28,7 @@ func (d *DeviceController) GetRollerList(c *gin.Context) (string, any, error) {
 		RollerVOList = append(RollerVOList, rollerVO)
 	}
 
-	return c.Query("reqCode"), RollerVOList, nil
+	return RollerVOList, nil
 }
 
 func (d *DeviceController) getRollerListRespond(roller *basemodel.Roller) *vo.RollerVO {

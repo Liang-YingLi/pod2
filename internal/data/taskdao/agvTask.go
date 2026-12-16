@@ -30,56 +30,56 @@ func (agvtaskdao *Agvtaskdao) CreateAgvTask(agvTask taskmodel.AgvTask) error {
 	//if repairAreaUpdateResult.Error != nil {
 	//	return repairAreaUpdateResult.Error
 	//}
-	result := agvtaskdao.DB.Create(&agvTask)
-	if result.Error != nil {
-		fmt.Println("result.Error:", result.Error)
-		return result.Error
+	if err := agvtaskdao.DB.Create(&agvTask).Error; err != nil {
+		fmt.Println("err:", err)
+		return err
 	}
+
 	return nil
 }
 
 func (agvtaskdao *Agvtaskdao) GetAgvTasksByUpdateTime(data time.Time) ([]taskmodel.AgvTask, error) {
 	var agvTask []taskmodel.AgvTask
-	result := agvtaskdao.DB.Where("update_time > ?", data).Find(&agvTask) //不晓得可不可以这样写
-	if result.Error != nil {
-		return agvTask, result.Error
+	if err := agvtaskdao.DB.Where("update_time > ?", data).Find(&agvTask).Error; err != nil {
+		return agvTask, err
 	}
+
 	return agvTask, nil
 }
 
 func (agvtaskdao *Agvtaskdao) GetAgvTaskByTaskCode(taskCode string) (taskmodel.AgvTask, error) {
 	var agvTask taskmodel.AgvTask
-	result := agvtaskdao.DB.Where("agv_task_id = ?", taskCode).Find(&agvTask)
-	if result.Error != nil {
-		return agvTask, result.Error
+	if err := agvtaskdao.DB.Where("agv_task_id = ?", taskCode).Find(&agvTask).Error; err != nil {
+		return agvTask, err
 	}
+
 	return agvTask, nil
 }
 
 func (agvtaskdao *Agvtaskdao) GetAgvTaskByMainTaskID(MainTaskID string) (taskmodel.AgvTask, error) {
 	var agvTask taskmodel.AgvTask
-	result := agvtaskdao.DB.Where("main_task_id = ?", MainTaskID).Find(&agvTask)
-	if result.Error != nil {
-		return agvTask, result.Error
+	if err := agvtaskdao.DB.Where("main_task_id = ?", MainTaskID).Find(&agvTask).Error; err != nil {
+		return agvTask, err
 	}
+
 	return agvTask, nil
 }
 
 func (agvtaskdao *Agvtaskdao) GetAgvTaskByAgvCode(agvCode string) ([]taskmodel.AgvTask, error) {
 	var agvTasks []taskmodel.AgvTask
-	find := agvtaskdao.DB.Where("agv_code = ?", agvCode).Find(&agvTasks)
-	if find.Error != nil {
-		return []taskmodel.AgvTask{}, find.Error
+	if err := agvtaskdao.DB.Where("agv_code = ?", agvCode).Find(&agvTasks).Error; err != nil {
+		return []taskmodel.AgvTask{}, err
 	}
+
 	return agvTasks, nil
 }
 
 func (agvtaskdao *Agvtaskdao) GetAgvTaskByAgvCodeAndTaskStatus(agvCode string, taskStatus string) (taskmodel.AgvTask, error) {
 	var agvTask taskmodel.AgvTask
-	result := agvtaskdao.DB.Where("agv_code = ? and task_status = ?", agvCode, taskStatus).Find(&agvTask)
-	if result.Error != nil {
-		return agvTask, result.Error
+	if err := agvtaskdao.DB.Where("agv_code = ? and task_status = ?", agvCode, taskStatus).Find(&agvTask).Error; err != nil {
+		return agvTask, err
 	}
+
 	return agvTask, nil
 }
 
@@ -113,15 +113,12 @@ func (agvtaskdao *Agvtaskdao) UpdateAgvTaskTODB(agvTask taskmodel.AgvTask) error
 	//	}
 	//}
 
-	// Step 2: Update agvTask itself
 	agvTask.UpdateTime = time.Now()
-	result := agvtaskdao.DB.Model(&agvTask).
+	if err := agvtaskdao.DB.Model(&agvTask).
 		Where("agv_task_id = ?", agvTask.AgvTaskID).
 		Omit("TaskStatus").
-		Updates(agvTask)
-
-	if result.Error != nil {
-		return result.Error
+		Updates(agvTask).Error; err != nil {
+		return err
 	}
 
 	return nil

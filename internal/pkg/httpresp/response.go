@@ -54,14 +54,31 @@ func Error(c *gin.Context, reqCode string, err error) {
 	})
 }
 
+const reqCodeKey = "httpresp.reqCode"
+
+func SetReqCode(c *gin.Context, reqCode string) {
+	if reqCode != "" {
+		c.Set(reqCodeKey, reqCode)
+	}
+}
+
+func ReqCode(c *gin.Context) string {
+	if value, ok := c.Get(reqCodeKey); ok {
+		if reqCode, ok := value.(string); ok {
+			return reqCode
+		}
+	}
+	return c.Query("reqCode")
+}
+
 // Handle wraps a WebUI handler and writes the shared response envelope.
-func Handle(handler func(c *gin.Context) (reqCode string, data any, err error)) gin.HandlerFunc {
+func Handle[T any](handler func(c *gin.Context) (T, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		reqCode, data, err := handler(c)
+		data, err := handler(c)
 		if err != nil {
-			Error(c, reqCode, err)
+			Error(c, ReqCode(c), err)
 			return
 		}
-		Success(c, reqCode, data)
+		Success(c, ReqCode(c), data)
 	}
 }

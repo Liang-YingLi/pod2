@@ -10,10 +10,10 @@ import (
 	"pod2/internal/server/http/webui/device/v1/dto"
 )
 
-func (d *DeviceController) UpdateRollerList(c *gin.Context) (string, any, error) {
+func (d *DeviceController) UpdateRollerList(c *gin.Context) (string, error) {
 	var requestParam dto.UpdateRollerListRequest
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return "", apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	enableStatus, _ := strconv.Atoi(requestParam.EnableStatus)
@@ -23,8 +23,8 @@ func (d *DeviceController) UpdateRollerList(c *gin.Context) (string, any, error)
 	}
 
 	if err := d.Service.UpdateRollerList(&roller); err != nil {
-		return requestParam.ReqCode, nil, apperr.Internal(err)
+		return "", apperr.Internal(err)
 	}
 
-	return requestParam.ReqCode, "", nil
+	return "", nil
 }

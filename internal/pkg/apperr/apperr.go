@@ -15,6 +15,15 @@ var (
 	TaskNotFound      = Spec{Code: 50003, Reason: "TASK_NOT_FOUND", HTTPStatus: http.StatusNotFound}
 	TaskStateConflict = Spec{Code: 50004, Reason: "TASK_STATE_CONFLICT", HTTPStatus: http.StatusConflict}
 	InternalError     = Spec{Code: 50005, Reason: "INTERNAL_ERROR", HTTPStatus: http.StatusInternalServerError}
+
+	AuthFailed             = Spec{Code: 40101, Reason: "AUTH_FAILED", HTTPStatus: http.StatusUnauthorized}
+	Unauthorized           = Spec{Code: 40102, Reason: "UNAUTHORIZED", HTTPStatus: http.StatusUnauthorized}
+	Forbidden              = Spec{Code: 40301, Reason: "FORBIDDEN", HTTPStatus: http.StatusForbidden}
+	AccountDisabled        = Spec{Code: 40302, Reason: "ACCOUNT_DISABLED", HTTPStatus: http.StatusForbidden}
+	AccountLocked          = Spec{Code: 40303, Reason: "ACCOUNT_LOCKED", HTTPStatus: http.StatusForbidden}
+	PasswordChangeRequired = Spec{Code: 40304, Reason: "PASSWORD_CHANGE_REQUIRED", HTTPStatus: http.StatusForbidden}
+	UserNotFound           = Spec{Code: 40401, Reason: "USER_NOT_FOUND", HTTPStatus: http.StatusNotFound}
+	UsernameExists         = Spec{Code: 40901, Reason: "USERNAME_EXISTS", HTTPStatus: http.StatusConflict}
 )
 
 type Error struct {

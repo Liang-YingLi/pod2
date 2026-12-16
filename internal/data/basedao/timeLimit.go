@@ -1,11 +1,13 @@
 package basedao
 
 import (
+	"errors"
 	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"pod2/internal/biz/repo"
 	"pod2/internal/model/basemodel"
 )
 
@@ -21,17 +23,16 @@ func NewTimeLimitDao(database *gorm.DB) *TimeLimitDao {
 func (dao *TimeLimitDao) UpdateTimeLimit(field string, newValue string) error {
 	var timeLimit basemodel.TimeLimit
 
-	// 使用悲观锁 FOR UPDATE 查询唯一的记录
-	result := dao.DB.
-		Where("id = 1").                                                 // 假设表中只有一条记录，id 固定为 1
-		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}). // 使用悲观锁 FOR UPDATE
-		First(&timeLimit)
-
-	if result.Error != nil {
-		return translateError(result.Error) // 如果找不到记录或发生错误，返回错误
+	if err := dao.DB.
+		Where("id = 1").
+		Clauses(clause.Locking{Strength: clause.LockingStrengthUpdate}).
+		First(&timeLimit).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return repo.ErrNotFound
+		}
+		return err
 	}
 
-	// 根据传入的字段名更新相应字段
 	switch field {
 	case "TimeLimitForAgvMoving":
 		timeLimit.TimeLimitForAgvMoving = newValue
@@ -42,13 +43,11 @@ func (dao *TimeLimitDao) UpdateTimeLimit(field string, newValue string) error {
 	case "TimeLimitForAGVRecover":
 		timeLimit.TimeLimitForAGVRecover = newValue
 	default:
-		return fmt.Errorf("invalid field: %s", field) // 如果字段无效，返回错误
+		return fmt.Errorf("invalid field: %s", field)
 	}
 
-	// 保存更新后的记录
-	result = dao.DB.Save(&timeLimit)
-	if result.Error != nil {
-		return result.Error // 如果保存失败，返回错误
+	if err := dao.DB.Save(&timeLimit).Error; err != nil {
+		return err
 	}
 
 	return nil
@@ -57,14 +56,14 @@ func (dao *TimeLimitDao) UpdateTimeLimit(field string, newValue string) error {
 func (dao *TimeLimitDao) GetTimeLimit() (basemodel.TimeLimit, error) {
 	var timeLimitVo basemodel.TimeLimit
 
-	// 从数据库查询唯一的记录（假设表中只有一条记录）
-	result := dao.DB.
-		Where("id = 1"). // 假设记录的 id 为 1
+	if err := dao.DB.
+		Where("id = 1").
 		Select("time_limit_for_agv_moving", "time_limit_for_docking", "time_limit_for_raw_and_dispatched").
-		First(&timeLimitVo)
-
-	if result.Error != nil {
-		return timeLimitVo, translateError(result.Error)
+		First(&timeLimitVo).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return timeLimitVo, repo.ErrNotFound
+		}
+		return timeLimitVo, err
 	}
 
 	return timeLimitVo, nil
@@ -74,66 +73,66 @@ func (dao *TimeLimitDao) GetTimeLimit() (basemodel.TimeLimit, error) {
 func (dao *TimeLimitDao) GetTimeLimitForAgvMoving() (string, error) {
 	var timeLimit basemodel.TimeLimit
 
-	// 从数据库查询唯一的记录（假设表中只有一条记录）
-	result := dao.DB.
-		Where("id = 1"). // 假设记录的 id 为 1
+	if err := dao.DB.
+		Where("id = 1").
 		Select("time_limit_for_agv_moving").
-		First(&timeLimit)
-
-	if result.Error != nil {
-		return "", translateError(result.Error) // 返回错误
+		First(&timeLimit).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", repo.ErrNotFound
+		}
+		return "", err
 	}
 
-	return timeLimit.TimeLimitForAgvMoving, nil // 返回查询到的值
+	return timeLimit.TimeLimitForAgvMoving, nil
 }
 
 // GetTimeLimitForDocking 获取 timeLimitForDocking 的值
 func (dao *TimeLimitDao) GetTimeLimitForDocking() (string, error) {
 	var timeLimit basemodel.TimeLimit
 
-	// 从数据库查询唯一的记录（假设表中只有一条记录）
-	result := dao.DB.
-		Where("id = 1"). // 假设记录的 id 为 1
+	if err := dao.DB.
+		Where("id = 1").
 		Select("time_limit_for_docking").
-		First(&timeLimit)
-
-	if result.Error != nil {
-		return "", translateError(result.Error) // 返回错误
+		First(&timeLimit).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", repo.ErrNotFound
+		}
+		return "", err
 	}
 
-	return timeLimit.TimeLimitForDocking, nil // 返回查询到的值
+	return timeLimit.TimeLimitForDocking, nil
 }
 
 // GetTimeLimitForRawAndDispatched 获取 timeLimitForRawAndDispatched 的值
 func (dao *TimeLimitDao) GetTimeLimitForRawAndDispatched() (string, error) {
 	var timeLimit basemodel.TimeLimit
 
-	// 从数据库查询唯一的记录（假设表中只有一条记录）
-	result := dao.DB.
-		Where("id = 1"). // 假设记录的 id 为 1
+	if err := dao.DB.
+		Where("id = 1").
 		Select("time_limit_for_raw_and_dispatched").
-		First(&timeLimit)
-
-	if result.Error != nil {
-		return "", translateError(result.Error) // 返回错误   this code wrote by mauve in 2025/1/2
+		First(&timeLimit).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", repo.ErrNotFound
+		}
+		return "", err
 	}
 
-	return timeLimit.TimeLimitForRawAndDispatched, nil // 返回查询到的值
+	return timeLimit.TimeLimitForRawAndDispatched, nil
 }
 
 // GetTimeLimitForAgvRecover 获取 timeLimitForAgvRecover 的值
 func (dao *TimeLimitDao) GetTimeLimitForAGVRecover() (string, error) {
 	var timeLimit basemodel.TimeLimit
 
-	// 从数据库查询唯一的记录（假设表中只有一条记录）
-	result := dao.DB.
-		Where("id = 1"). // 假设记录的 id 为 1
+	if err := dao.DB.
+		Where("id = 1").
 		Select("time_limit_for_agv_recover").
-		First(&timeLimit)
-
-	if result.Error != nil {
-		return "", translateError(result.Error) // 返回错误
+		First(&timeLimit).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", repo.ErrNotFound
+		}
+		return "", err
 	}
 
-	return timeLimit.TimeLimitForAGVRecover, nil // 返回查询到的值
+	return timeLimit.TimeLimitForAGVRecover, nil
 }

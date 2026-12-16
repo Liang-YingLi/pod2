@@ -18,15 +18,15 @@ func NewHandler(uc *taskbiz.Usecase) *Handler {
 	return &Handler{uc: uc}
 }
 
-func (h *Handler) GetMainTaskList(c *gin.Context) (string, any, error) {
+func (h *Handler) GetMainTaskList(c *gin.Context) ([]*vo.MainTaskVO, error) {
 	var requestParam dto.GetMainTaskListRequest
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	mainTaskList, err := h.uc.ListMainTasks(c.Request.Context(), requestParam.TaskID, requestParam.AgvID)
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Wrap(apperr.InternalError, "查询任务列表失败", err)
+		return nil, apperr.Wrap(apperr.InternalError, "查询任务列表失败", err)
 	}
 
 	var mainTaskVOList []*vo.MainTaskVO
@@ -34,7 +34,7 @@ func (h *Handler) GetMainTaskList(c *gin.Context) (string, any, error) {
 		mainTaskVOList = append(mainTaskVOList, getTaskListRespond(mainTask))
 	}
 
-	return c.Query("reqCode"), mainTaskVOList, nil
+	return mainTaskVOList, nil
 }
 
 func getTaskListRespond(mainTask *taskbiz.MainTask) *vo.MainTaskVO {

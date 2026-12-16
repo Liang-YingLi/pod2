@@ -1,8 +1,10 @@
 package basedao
 
 import (
+	"errors"
 	"time"
 
+	"pod2/internal/biz/repo"
 	"pod2/internal/model/basemodel"
 	"pod2/log"
 
@@ -19,37 +21,40 @@ func NewRollerStatusDao(database *gorm.DB) *RollerStatusDao {
 
 func (rollerStatusDao *RollerStatusDao) GetByDeviceID(deviceID string) (basemodel.RollerStatus, error) {
 	var rollerStatus basemodel.RollerStatus
-	result := rollerStatusDao.DB.Where("device_id = ?", deviceID).Find(&rollerStatus)
-	if result.Error != nil {
-		return rollerStatus, result.Error
+	if err := rollerStatusDao.DB.Where("device_id = ?", deviceID).Find(&rollerStatus).Error; err != nil {
+		return rollerStatus, err
 	}
+
 	return rollerStatus, nil
 }
 
 func (rollerStatusDao *RollerStatusDao) CreateRollerStatus(rollerStatus basemodel.RollerStatus) error {
 	rollerStatus.CreateTime = time.Now()
 	rollerStatus.UpdateTime = time.Now()
-	result := rollerStatusDao.DB.Create(&rollerStatus)
-	if result.Error != nil {
-		return result.Error
+	if err := rollerStatusDao.DB.Create(&rollerStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (rollerStatusDao *RollerStatusDao) UpdateRollerStatusToDB(rollerStatus basemodel.RollerStatus) error {
 	rollerStatus.UpdateTime = time.Now()
-	result := rollerStatusDao.DB.Model(&rollerStatus).Where("device_id = ?", rollerStatus.DeviceID).Updates(rollerStatus)
-	if result.Error != nil {
-		return result.Error
+	if err := rollerStatusDao.DB.Model(&rollerStatus).Where("device_id = ?", rollerStatus.DeviceID).Updates(rollerStatus).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (rollerStatusDao *RollerStatusDao) ExistRollerStatusByDeviceID(DeviceID string) error {
 	var rollerStatus basemodel.RollerStatus
 	result := rollerStatusDao.DB.Where("device_id = ?", DeviceID).First(&rollerStatus)
-	if result.Error != nil {
-		return translateError(result.Error)
+	if err := result.Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return repo.ErrNotFound
+		}
+		return err
 	}
 
 	log.Logger.Infof("The number of rows affected：%v", result.RowsAffected)

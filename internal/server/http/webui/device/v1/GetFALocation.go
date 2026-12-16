@@ -7,10 +7,10 @@ import (
 	"pod2/internal/server/http/webui/device/v1/vo"
 )
 
-func (d *DeviceController) GetFALocation(c *gin.Context) (string, any, error) {
+func (d *DeviceController) GetFALocation(c *gin.Context) (*vo.FALocationVO, error) {
 	fALocation, err := d.Service.GetRepairAreas()
 	if err != nil {
-		return c.Query("reqCode"), nil, apperr.Internal(err)
+		return nil, apperr.Internal(err)
 	}
 
 	faLocationRequests := vo.FALocationVO{
@@ -18,5 +18,5 @@ func (d *DeviceController) GetFALocation(c *gin.Context) (string, any, error) {
 		FALocation2: fALocation[1].RepairLocation,
 	}
 
-	return c.Query("reqCode"), faLocationRequests, nil
+	return &faLocationRequests, nil
 }

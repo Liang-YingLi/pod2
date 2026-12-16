@@ -7,15 +7,15 @@ import (
 	"pod2/internal/server/http/webui/device/v1/dto"
 )
 
-func (d *DeviceController) UpdateFALocation(c *gin.Context) (string, any, error) {
+func (d *DeviceController) UpdateFALocation(c *gin.Context) (string, error) {
 	var requestParam dto.UpdateFALocationRequest
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return "", apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	if err := d.Service.UpdateRepairLocation(requestParam.FAType, requestParam.FALocation); err != nil {
-		return requestParam.ReqCode, nil, err
+		return "", err
 	}
 
-	return requestParam.ReqCode, "", nil
+	return "", nil
 }

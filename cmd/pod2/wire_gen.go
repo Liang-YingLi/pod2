@@ -15,6 +15,7 @@ import (
 	"pod2/internal/biz/taskhandler"
 	"pod2/internal/biz/tcs"
 	impl4 "pod2/internal/biz/webui/alarm/impl"
+	webauth "pod2/internal/biz/webui/auth"
 	impl2 "pod2/internal/biz/webui/device/service/v1/impl"
 	"pod2/internal/data"
 	"pod2/internal/data/redis"
@@ -25,6 +26,7 @@ import (
 	"pod2/internal/server/http/callback/midwaresystemtomcs/plc"
 	rcs2 "pod2/internal/server/http/callback/v1/rcs"
 	v1 "pod2/internal/server/http/webui/alarm/v1"
+	authhttp "pod2/internal/server/http/webui/auth"
 	controller "pod2/internal/server/http/webui/device/v1"
 	taskhttp "pod2/internal/server/http/webui/task"
 
@@ -79,6 +81,9 @@ func wireApp() (*App, func(), error) {
 	deviceWarningAlarmRepo := data.NewDeviceWarningAlarmRepo(db)
 	alarmServiceImpl := impl4.NewAlarmServiceImpl(deviceWarningAlarmRepo, alarmInfoRepo)
 	alarmController := v1.NewAlarmController(alarmServiceImpl)
+	authRepo := data.NewAuthRepo(db)
+	authService := webauth.NewService(authRepo)
+	authHandler := authhttp.NewHandler(authService)
 	rcsHandler := rcs2.NewHandler(agvRepo, portRepo, repoMainTaskRepo, agvTaskRepo, agvIdleScheduleTaskRepo, repairService, stateMachine)
 	portDemandRepo := data.NewPortDemandRepo(db)
 	notifyHandler := notify.NewHandler(portRepo, workerRepo, repoMainTaskRepo, portDemandRepo, rollerRepo, bufferRepo, lifterRepo, deviceWarningAlarmRepo, rollerStatusRepo, agvRepo, bufferStatusRepo, lifterStatusRepo, rollerTaskRepo, tcsTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, rcsService, repairService, bountyMissionRepo)
@@ -88,6 +93,8 @@ func wireApp() (*App, func(), error) {
 		TaskHandler:      handler,
 		DeviceController: deviceController,
 		AlarmController:  alarmController,
+		AuthService:      authService,
+		AuthHandler:      authHandler,
 		RcsHandler:       rcsHandler,
 		NotifyHandler:    notifyHandler,
 		ManualHandler:    manualHandler,
@@ -101,6 +108,7 @@ func wireApp() (*App, func(), error) {
 		Rcs:         rcsService,
 		Cron:        cronjobService,
 		BountyPool:  sharebountypoolService,
+		Auth:        authService,
 	}
 	return app, func() {
 		cleanup2()

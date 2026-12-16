@@ -21,91 +21,70 @@ func NewDeviceWarningAlarmDao(database *gorm.DB) *DeviceWarningAlarmDao {
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetAllAlarms() ([]basemodel.DeviceWarningAlarm, error) {
 	var alarms []basemodel.DeviceWarningAlarm
-	result := deviceWarningAlarmDao.DB.Find(&alarms)
-	if result.Error != nil {
-		return alarms, result.Error
+	if err := deviceWarningAlarmDao.DB.Find(&alarms).Error; err != nil {
+		return alarms, err
 	}
+
 	return alarms, nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) Create(alarm basemodel.DeviceWarningAlarm) error {
 	alarm.CreateTime = time.Now()
-	result := deviceWarningAlarmDao.DB.Create(&alarm)
-	if result.Error != nil {
-		return result.Error
+	if err := deviceWarningAlarmDao.DB.Create(&alarm).Error; err != nil {
+		return err
 	}
+
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) Update(alarm basemodel.DeviceWarningAlarm) error {
-	// 设置更新时间为当前时间，并确保 UpdateTime 字段是指针类型
 	currentTime := time.Now()
 	alarm.UpdateTime = &currentTime
 
-	// 使用 GORM 的 Model 更新记录
-	result := deviceWarningAlarmDao.DB.Model(&alarm).Where("primaryKey = ?", alarm.ID).Updates(alarm)
-
-	// 检查是否有错误
-	if result.Error != nil {
-		return result.Error
+	if err := deviceWarningAlarmDao.DB.Model(&alarm).Where("primaryKey = ?", alarm.ID).Updates(alarm).Error; err != nil {
+		return err
 	}
-	// 如果更新成功，返回 nil
+
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) AddOrNot(alarm basemodel.DeviceWarningAlarm) error {
-	// 使用GORM的FirstOrCreate来根据除了ID字段的其他字段查找记录
-	result := deviceWarningAlarmDao.DB.Where(alarm).First(&alarm)
-
-	// 如果没有找到对应记录，则插入一条新的记录
-	if result.Error != nil {
-		// 设置更新时间为当前时间，并确保 UpdateTime 字段是指针类型
+	if err := deviceWarningAlarmDao.DB.Where(alarm).First(&alarm).Error; err != nil {
 		alarm.CreateTime = time.Now()
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			// 插入新记录
-			resultNew := deviceWarningAlarmDao.DB.Create(&alarm)
-			if resultNew.Error != nil {
-				return resultNew.Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if err := deviceWarningAlarmDao.DB.Create(&alarm).Error; err != nil {
+				return err
 			}
 		} else {
-			// 其他错误
-			return result.Error
+			return err
 		}
 	}
-	// 返回nil表示操作成功
+
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetByDeviceTypeAndID(deviceType string, deviceID string) (*basemodel.DeviceWarningAlarm, error) {
 	var alarm basemodel.DeviceWarningAlarm
-	// 查询条件：deviceType 和 deviceID
-	result := deviceWarningAlarmDao.DB.
+	if err := deviceWarningAlarmDao.DB.
 		Where("device_type = ? AND device_id = ?", deviceType, deviceID).
-		First(&alarm)
-	// 如果没有找到记录，返回错误
-	if result.Error != nil {
-		// 如果是记录未找到，返回 nil 和相应错误
-		if errors.Is(result.Error, gorm.ErrRecordNotFound) {
+		First(&alarm).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, repo.ErrNotFound
 		}
-		return nil, result.Error // 其他查询错误
+		return nil, err
 	}
-	// 如果查询成功，返回找到的记录
+
 	return &alarm, nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetAllByDeviceTypeAndID(deviceType string, deviceID string) ([]basemodel.DeviceWarningAlarm, error) {
 	var alarms []basemodel.DeviceWarningAlarm
-	// 查询条件：deviceType 和 deviceID
-	result := deviceWarningAlarmDao.DB.
+	if err := deviceWarningAlarmDao.DB.
 		Where("device_type = ? AND device_id = ?", deviceType, deviceID).
-		Find(&alarms)
-	// 如果没有找到记录，返回错误
-	if result.Error != nil {
-		// 如果是查询错误，返回 nil 和相应错误
-		return nil, result.Error
+		Find(&alarms).Error; err != nil {
+		return nil, err
 	}
-	// 如果查询成功，返回找到的所有记录
+
 	return alarms, nil
 }
 
@@ -113,24 +92,17 @@ func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetAllByDeviceTypeAndIDAndOt
 	deviceType string, deviceID string, fieldName string, fieldValue interface{}) ([]basemodel.DeviceWarningAlarm, error) {
 
 	var alarms []basemodel.DeviceWarningAlarm
-	// 查询条件：deviceType 和 deviceID
 	query := deviceWarningAlarmDao.DB.
 		Where("device_type = ? AND device_id = ?", deviceType, deviceID)
 
-	// 如果传入了额外的字段名和值，追加到查询条件中
 	if fieldName != "" && fieldValue != nil {
 		query = query.Where(fmt.Sprintf("%s = ?", fieldName), fieldValue)
 	}
 
-	// 执行查询
-	result := query.Find(&alarms)
-
-	// 如果没有找到记录，返回错误
-	if result.Error != nil {
-		// 如果是查询错误，返回 nil 和相应错误
-		return nil, result.Error
+	if err := query.Find(&alarms).Error; err != nil {
+		return nil, err
 	}
-	// 如果查询成功，返回找到的所有记录
+
 	return alarms, nil
 }
 
@@ -203,48 +175,37 @@ func (deviceWarningAlarmDao *DeviceWarningAlarmDao) GetAllByDeviceTypeAndIDAndOt
 //}
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) UpdateAlarm(sqlQuery string, args ...interface{}) error {
-	// 使用 GORM 执行动态 SQL 语句
-	result := deviceWarningAlarmDao.DB.Exec(sqlQuery, args...)
-
-	// 判断执行结果
-	if result.Error != nil {
-		return result.Error
+	if err := deviceWarningAlarmDao.DB.Exec(sqlQuery, args...).Error; err != nil {
+		return err
 	}
 
-	// 返回 nil 表示成功
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) UpdateWriteWarningCode1ByID(id uint, writeWarningCode1 string) error {
-	// 使用 GORM 的 Update 方法来更新记录的 writeWarningCode1 字段
-	result := deviceWarningAlarmDao.DB.Model(&basemodel.DeviceWarningAlarm{}).
+	if err := deviceWarningAlarmDao.DB.Model(&basemodel.DeviceWarningAlarm{}).
 		Where("primaryKey = ?", id).
-		Update("writeWarningCode1", writeWarningCode1)
-
-	// 判断更新结果
-	if result.Error != nil {
-		return result.Error
+		Update("writeWarningCode1", writeWarningCode1).Error; err != nil {
+		return err
 	}
 
-	// 返回 nil 表示成功
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) DeleteByID(id uint) error {
-	// 使用 GORM 的 Delete 方法来删除记录
-	result := deviceWarningAlarmDao.DB.Model(&basemodel.DeviceWarningAlarm{}).
+	if err := deviceWarningAlarmDao.DB.Model(&basemodel.DeviceWarningAlarm{}).
 		Where("primaryKey = ?", id).
-		Delete(&basemodel.DeviceWarningAlarm{})
-
-	// 判断删除结果
-	if result.Error != nil {
-		return result.Error
+		Delete(&basemodel.DeviceWarningAlarm{}).Error; err != nil {
+		return err
 	}
 
-	// 返回 nil 表示成功
 	return nil
 }
 
 func (deviceWarningAlarmDao *DeviceWarningAlarmDao) ForceDelete(alarm basemodel.DeviceWarningAlarm) error {
-	return deviceWarningAlarmDao.DB.Unscoped().Delete(&alarm).Error
+	if err := deviceWarningAlarmDao.DB.Unscoped().Delete(&alarm).Error; err != nil {
+		return err
+	}
+
+	return nil
 }

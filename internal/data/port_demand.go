@@ -31,6 +31,7 @@ func (s *PortDemand) UpdatePortDemand(ctx context.Context, port basemodel.Port) 
 			Find(&mainTasks).Error; err != nil {
 			return err
 		}
+
 		for _, mainTask := range mainTasks {
 			if mainTask.Status != global.Raw {
 				continue
@@ -43,6 +44,7 @@ func (s *PortDemand) UpdatePortDemand(ctx context.Context, port basemodel.Port) 
 				Updates(mainTask).Error; err != nil {
 				return err
 			}
+
 			changed = true
 		}
 		return nil

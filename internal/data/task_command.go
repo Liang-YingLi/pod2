@@ -75,11 +75,11 @@ func createAgvTask(tx *gorm.DB, input repo.SubtaskAgvInput) error {
 	agvTask.UpdateTime = time.Now()
 
 	var repairArea basemodel.RepairArea
-	err := tx.Where("repair_location = ? AND deleted_time is NULL", agvTask.ManualRepairPosition.PositionCode).First(&repairArea).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
-	if err == nil {
+	if err := tx.Where("repair_location = ? AND deleted_time is NULL", agvTask.ManualRepairPosition.PositionCode).First(&repairArea).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+	} else {
 		if delta := repair.TaskNumDelta(agvTask.TaskType, agvTask.TaskStatus); delta != 0 {
 			repairArea.TaskNum += delta
 		}
@@ -92,9 +92,11 @@ func createAgvTask(tx *gorm.DB, input repo.SubtaskAgvInput) error {
 	if err := tx.Create(&agvTask).Error; err != nil {
 		return err
 	}
+
 	if err := tx.Model(&basemodel.Agv{}).Where("agv_id = ?", input.AgvCode).Update("lock", global.LOCK).Error; err != nil {
 		return err
 	}
+
 	return nil
 }
 
@@ -103,13 +105,14 @@ func createRollerTask(tx *gorm.DB, input repo.SubtaskRollerInput) error {
 		return fmt.Errorf("empty roller task code")
 	}
 	var existing taskmodel.RollerTask
-	err := tx.Where("roller_task_id = ?", input.RollerTaskID).First(&existing).Error
-	if err == nil {
+	if err := tx.Where("roller_task_id = ?", input.RollerTaskID).First(&existing).Error; err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+	} else {
 		return nil
 	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
-	}
+
 	var rollerTask taskmodel.RollerTask
 	rollerTask.RollerID = input.RollerID
 	rollerTask.RollerTaskID = input.RollerTaskID
@@ -120,7 +123,11 @@ func createRollerTask(tx *gorm.DB, input repo.SubtaskRollerInput) error {
 	rollerTask.FinishFloors = input.FinishFloors
 	rollerTask.CreateTime = time.Now()
 	rollerTask.UpdateTime = time.Now()
-	return tx.Create(&rollerTask).Error
+	if err := tx.Create(&rollerTask).Error; err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func createTcsTask(tx *gorm.DB, input repo.SubtaskTcsInput) error {
@@ -139,5 +146,9 @@ func createTcsTask(tx *gorm.DB, input repo.SubtaskTcsInput) error {
 	tcsTask.MainTaskID = input.MainTaskID
 	tcsTask.CreateTime = time.Now()
 	tcsTask.UpdateTime = time.Now()
-	return tx.Create(&tcsTask).Error
+	if err := tx.Create(&tcsTask).Error; err != nil {
+		return err
+	}
+
+	return nil
 }

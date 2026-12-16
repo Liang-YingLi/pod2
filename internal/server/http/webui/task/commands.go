@@ -8,26 +8,26 @@ import (
 	"pod2/internal/server/http/webui/task/vo"
 )
 
-func (h *Handler) ResetMainTask(c *gin.Context) (string, any, error) {
+func (h *Handler) ResetMainTask(c *gin.Context) (string, error) {
 	var requestParam dto.ResetMainTaskRequest
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return "", apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	if err := h.uc.ResetMainTask(requestParam.MainTaskID); err != nil {
-		return requestParam.ReqCode, nil, err
+		return "", err
 	}
 
-	return requestParam.ReqCode, "", nil
+	return "", nil
 }
 
-func (h *Handler) GetTimeLimit(c *gin.Context) (string, any, error) {
+func (h *Handler) GetTimeLimit(c *gin.Context) (*vo.TimeLimitResponse, error) {
 	timeLimit, err := h.uc.GetTimeLimit()
 	if err != nil {
-		return c.Query("reqCode"), nil, err
+		return nil, err
 	}
 
-	return c.Query("reqCode"), vo.TimeLimitResponse{
+	return &vo.TimeLimitResponse{
 		TimeLimitForAgvMoving:        timeLimit.TimeLimitForAgvMoving,
 		TimeLimitForDocking:          timeLimit.TimeLimitForDocking,
 		TimeLimitForRawAndDispatched: timeLimit.TimeLimitForRawAndDispatched,
@@ -35,15 +35,15 @@ func (h *Handler) GetTimeLimit(c *gin.Context) (string, any, error) {
 	}, nil
 }
 
-func (h *Handler) UpdateTimeLimit(c *gin.Context) (string, any, error) {
+func (h *Handler) UpdateTimeLimit(c *gin.Context) (string, error) {
 	var requestParam dto.UpdateTimeLimitRequest
 	if err := c.ShouldBindJSON(&requestParam); err != nil {
-		return c.Query("reqCode"), nil, apperr.New(apperr.InvalidParams, "请求参数格式错误")
+		return "", apperr.New(apperr.InvalidParams, "请求参数格式错误")
 	}
 
 	if err := h.uc.UpdateTimeLimit(requestParam.LimitType, requestParam.LimitTime); err != nil {
-		return requestParam.ReqCode, nil, err
+		return "", err
 	}
 
-	return requestParam.ReqCode, "", nil
+	return "", nil
 }

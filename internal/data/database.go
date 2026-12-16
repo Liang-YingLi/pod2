@@ -90,6 +90,9 @@ func migration(db *gorm.DB) error {
 		&basemodel.AlarmInfo{},
 		&basemodel.TimeLimit{},
 		&basemodel.RepairArea{},
+		&basemodel.SysUser{},
+		&basemodel.SysSession{},
+		&basemodel.SysAuditLog{},
 
 		// taskModel
 		&taskmodel.AgvTask{},
