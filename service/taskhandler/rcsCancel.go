@@ -2,9 +2,9 @@ package taskhandler
 
 import (
 	"pod2/db/dao/taskdao"
-	"pod2/global"
 	"pod2/log"
 	"pod2/service/rcs"
+	"pod2/service/taskfsm"
 )
 
 // 只给mainTask打上RCSCancel的标记，剩下的，由AutoTaskCancel函数那边处理
@@ -35,7 +35,6 @@ func RcsCancel() {
 		}
 
 		mainTask, _ := taskdao.NewMaintaskdao().GetMainTaskByAgvTaskID(taskStatus.TaskCode)
-		mainTask.Status = global.MaintaskRCSCancel
-		_ = taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask)
+		_ = fireMainEvent(&mainTask, taskfsm.EvRcsTaskCancelled, nil)
 	}
 }

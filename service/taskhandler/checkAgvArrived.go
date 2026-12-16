@@ -1,6 +1,7 @@
 package taskhandler
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"pod2/global"
 	"pod2/log"
 	"pod2/service/roller"
+	"pod2/service/taskfsm"
 	"pod2/service/tcs"
 	"pod2/sharebountypool"
 	"pod2/utils"
@@ -65,12 +67,10 @@ func SendDockingTaskAction() {
 			log.Logger.Errorf("There is an exception when sending the docking task to TCS:%s!\n", errorMsg)
 		}
 		if sttStatus {
-			var tcsTask = taskmodel.TcsTask{
-				TcsTaskID:      mainTask.TcsTaskID,
-				PortTaskStatus: global.Docking, // 执行对接中
-			}
-			if err = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask); err != nil {
-				log.Logger.Errorf("There is an exception in updating the docking status of the Port: %v! \n", err)
+			if res, fireErr := taskfsm.FireTcs(context.Background(), mainTask.TcsTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
+				log.Logger.Errorf("There is an exception in updating the docking status of the Port: %v! \n", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("tcs docking transition ignored for main task %s: %+v", mainTask.MainTaskID, res)
 			}
 		}
 
@@ -80,22 +80,22 @@ func SendDockingTaskAction() {
 			log.Logger.Errorf("There is an exception when sending the docking task to Roller:%s!\n", errorMsg)
 		}
 		if srtStatus {
-			var rollerTask = taskmodel.RollerTask{
-				RollerTaskID:     mainTask.RollerTaskID,
-				RollerTaskStatus: global.Docking, // 执行对接中
-			}
-			if err := taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask); err != nil {
-				log.Logger.Errorf("There is an exception in updating the docking status of the Roller: %v! \n", err)
+			if res, fireErr := taskfsm.FireRoller(context.Background(), mainTask.RollerTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
+				log.Logger.Errorf("There is an exception in updating the docking status of the Roller: %v! \n", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("roller docking transition ignored for main task %s: %+v", mainTask.MainTaskID, res)
 			}
 		}
 
 		// 根据是否都成功发送对接任务给TCS和 Roller，来更新MainTask的status的值为：Docking
 		if sttStatus && srtStatus {
-			mainTask.Status = global.Docking
-			mainTask.DockingStart = time.Now()
-			mainTask.UpdateTime = time.Now()
-			if err := taskdao.NewMaintaskdao().UpdateDockingStart(mainTask); err != nil {
-				log.Logger.Errorf("There is an exception when updating the main task status to Docking: %v! \n", err)
+			res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvDockingStarted, map[string]interface{}{
+				"docking_start": time.Now(),
+			})
+			if fireErr != nil {
+				log.Logger.Errorf("There is an exception when updating the main task status to Docking: %v! \n", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("main docking transition ignored for %s: %+v", mainTask.MainTaskID, res)
 			}
 		}
 	}
@@ -150,9 +150,7 @@ func regenMidwareTask(mainTask taskmodel.MainTask) bool {
 
 		if len(dispatchedFloors) == 0 { //Worker没有可以上料的floor
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			mainTask.Status = global.DemandChangeAndFloorsMismatching
-			mainTask.Floors = port.Floors
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			if err := fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
 				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
 			}
 
@@ -169,9 +167,7 @@ func regenMidwareTask(mainTask taskmodel.MainTask) bool {
 
 		if len(dispatchedFloors) == 0 { //说明当前Worker没有空位、或者料口没有叫料需求
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			mainTask.Status = global.DemandChangeAndFloorsMismatching
-			mainTask.Floors = port.Floors
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			if err := fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
 				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
 			}
 
@@ -188,9 +184,7 @@ func regenMidwareTask(mainTask taskmodel.MainTask) bool {
 		// 先派两层都是空的roller。假如原本下层有料，那人工修完切在线，会不知道下层料去哪里。并且下面相交，也只能交上层来处理ng料
 		if len(workerEmptyFloors) != 2 || len(dispatchedFloors) == 0 {
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			mainTask.Status = global.DemandChangeAndFloorsMismatching
-			mainTask.Floors = port.Floors
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			if err := fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
 				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
 			}
 
@@ -318,15 +312,20 @@ func regenMidwareTask(mainTask taskmodel.MainTask) bool {
 				log.Logger.Errorf("CancelSubtasks err: Cancel subtask failed!")
 			}
 
-			mainTask.Status = global.FailCreateSubTasks
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-				log.Logger.Errorf("After six resends, update the main task status to subtask creation failed %s\n", err.Error())
+			if res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailed, nil); fireErr != nil {
+				log.Logger.Errorf("After six resends, update the main task status to subtask creation failed %s\n", fireErr.Error())
+			} else if !res.Applied {
+				log.Logger.Warnf("subtask creation failure transition ignored: %+v", res)
 			}
 
-			mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", mainTask.Status, genTaskErrInfo.ErrInfo)
-			mainTask.Status = global.Failed
+			mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", global.FailCreateSubTasks, genTaskErrInfo.ErrInfo)
 			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
 				log.Logger.Errorf("After six resends, update the main task status to subtask creation failed :%s\n", err.Error())
+			}
+			if res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailedResolved, nil); fireErr != nil {
+				log.Logger.Errorf("After six resends, update the main task status to Failed: %s\n", fireErr.Error())
+			} else if !res.Applied {
+				log.Logger.Warnf("subtask creation failure resolve ignored: %+v", res)
 			}
 
 			if genTaskErrInfo.ObjectType == global.Roller {
@@ -387,8 +386,7 @@ func deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskmodel.MainTask) 
 	if tcsTask.DeviceType == global.Lifter {
 		lifter, _ := basedao.NewLifterDao().GetLifterByLifterID(tcsTask.DeviceID)
 		if lifter.UsableStatus != 1 { // 如果离线，就取消任务
-			mainTask.Status = global.AgvArrivedButDeviceOffline
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			if err := fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDeviceOffline, nil); err != nil {
 				log.Logger.Errorf("update mainTask.Status = %v fail: %v \n", global.AgvArrivedButDeviceOffline, err)
 			}
 
@@ -397,8 +395,7 @@ func deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskmodel.MainTask) 
 	} else if tcsTask.DeviceType == global.Buffer {
 		buffer, _ := basedao.NewBufferDao().GetBufferByBufferID(tcsTask.DeviceID)
 		if buffer.UsableStatus != 1 { // 如果离线，就取消任务
-			mainTask.Status = global.AgvArrivedButDeviceOffline
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			if err := fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDeviceOffline, nil); err != nil {
 				log.Logger.Errorf("update mainTask.Status = %v fail: %v\n", global.AgvArrivedButDeviceOffline, err)
 			}
 
@@ -407,6 +404,19 @@ func deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskmodel.MainTask) 
 	}
 
 	return false
+}
+
+// fireMainWithFields runs a main-task transition and returns an error when the
+// transition was rejected/conflicted, mirroring the old DAO-update call sites.
+func fireMainWithFields(mainTaskID string, ev taskfsm.Event, fields map[string]interface{}) error {
+	res, err := taskfsm.FireMain(context.Background(), mainTaskID, ev, fields)
+	if err != nil {
+		return err
+	}
+	if !res.Applied {
+		return fmt.Errorf("main task transition ignored: %+v", res)
+	}
+	return nil
 }
 
 func deviceOfflineToOnline(tcsTask taskmodel.TcsTask, mainTask taskmodel.MainTask) (bool, error) {

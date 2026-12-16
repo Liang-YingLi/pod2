@@ -7,6 +7,7 @@ import (
 	"pod2/service/rcs"
 	"pod2/service/repair"
 	"pod2/service/roller"
+	"pod2/service/taskfsm"
 	"pod2/service/tcs"
 	"time"
 )
@@ -49,10 +50,9 @@ func LifterTaskAbort() {
 		}
 
 		// 更新tcs任务
-		tcsTask.PortTaskStatus = global.DeviceTaskStatus4Finished
 		tcsTask.UpdateTime = time.Now()
-		if err = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask); err != nil {
-			log.Logger.Errorf("update tcsTask.PortTaskStatus = global.LifterTwoFloorTaskInterrupt failed: %v", err)
+		if !fireTcsEvent(&tcsTask, taskfsm.EvAbortedFinished, nil) {
+			log.Logger.Errorf("update tcsTask.PortTaskStatus = global.LifterTwoFloorTaskInterrupt failed")
 			continue
 		}
 
@@ -66,10 +66,9 @@ func LifterTaskAbort() {
 		}
 
 		// 更新roller状态
-		rollerTask.RollerTaskStatus = global.DeviceTaskStatus4Finished // Roller任务状态改为手动任务取消
 		rollerTask.UpdateTime = time.Now()
-		if err = taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask); err != nil {
-			log.Logger.Errorf("UpdateRollerTaskTODB err: %v", err)
+		if !fireRollerEvent(&rollerTask, taskfsm.EvAbortedFinished, nil) {
+			log.Logger.Errorf("UpdateRollerTaskTODB err")
 			continue
 		}
 		// (3) 取消RCS任务
@@ -81,20 +80,18 @@ func LifterTaskAbort() {
 		}
 
 		// 更新agv表
-		agvTask.TaskStatus = global.DeviceTaskStatus4Finished // AGV任务状态改为手动任务取消
 		agvTask.UpdateTime = time.Now()
 
-		err = repair.AreaWithAgvUpdata(agvTask)
+		err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvAbortedFinished, nil)
 		if err != nil {
 			log.Logger.Errorf(err.Error())
 		}
 		log.Logger.Infof("cancel RCS mainTask successfully，The update of the agvTask table was successful.")
 
 		// (4) 最后才更新mainTask状态
-		mainTask.Status = global.MainTaskFinished
 		mainTask.CancelReason = global.GetStatusMsg(global.LifterTwoFloorTaskInterrupt)
-		if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-			log.Logger.Errorf("lifter Update the task after interruption UpdateMainTaskTODB err: %v", err)
+		if !fireMainEvent(&mainTask, taskfsm.EvLifterAbortFinished, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
+			log.Logger.Errorf("lifter Update the task after interruption UpdateMainTaskTODB failed")
 			continue
 		}
 

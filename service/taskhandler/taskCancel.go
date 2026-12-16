@@ -11,6 +11,7 @@ import (
 	"pod2/service/rcs"
 	"pod2/service/repair"
 	"pod2/service/roller"
+	"pod2/service/taskfsm"
 	"pod2/service/tcs"
 	"strconv"
 	"time"
@@ -67,9 +68,7 @@ func AutoTaskCancel() {
 
 			//更新主任务状态
 			mainTask.CancelReason = fmt.Sprintf("Timeout, Automatically cancel the main task: mainTask.Status = %v", mainTask.Status)
-			mainTask.Status = global.Failed
-			if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-				log.Logger.Errorf(err.Error())
+			if !fireMainEvent(&mainTask, taskfsm.EvDispatchTimeout, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
 				continue
 			}
 
@@ -119,18 +118,8 @@ func AutoTaskCancel() {
 			}
 
 			//更新主任务状态
-			if mainTask.Status == global.MaintaskRCSCancel { // 和RCS任务取消那边有并发问题，这里和RCS任务取消那边都做一下限制
-				mainTask.CancelReason = fmt.Sprintf("Timeout, automatically cancel the main task: mainTask.Status = %v", mainTask.Status)
-				mainTask.Status = global.Failed
-				if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf(err.Error())
-					continue
-				}
-			}
 			mainTask.CancelReason = fmt.Sprintf("Timeout, automatically cancel the main task: mainTask.Status = %v", mainTask.Status)
-			mainTask.Status = global.Failed
-			if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-				log.Logger.Errorf(err.Error())
+			if !fireMainEvent(&mainTask, taskfsm.EvAgvMovingTimeout, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
 				continue
 			}
 
@@ -175,10 +164,7 @@ func AutoTaskCancel() {
 				continue
 			}
 
-			mainTask.Status = global.DockingTimeOut
-			if err = taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); err != nil {
-				log.Logger.Errorf("MainTask.UpdateMainTaskStatus err: %v \n", err)
-			}
+			_ = fireMainEvent(&mainTask, taskfsm.EvDockingTimeout, nil)
 
 			// 有单任务很奇怪，主任务是对接超时，但料口解锁了，agv没解锁。可能是并发问题，这里限制一下
 			if agvTask.TaskStatus == global.DockingCompleted || agvTask.TaskStatus == global.AgvContinue || agvTask.TaskStatus == global.MainTaskFinished {
@@ -192,10 +178,7 @@ func AutoTaskCancel() {
 					log.Logger.Errorf("AgvDao.UpdateAgvStatus err: %v", err)
 				}
 
-				mainTask.Status = global.MainTaskFinished
-				if err = taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); err != nil {
-					log.Logger.Errorf("MainTask.UpdateMainTaskStatus err: %v \n", err)
-				}
+				_ = fireMainEvent(&mainTask, taskfsm.EvDockingTimeoutRaceFinished, nil)
 			}
 
 			log.Logger.Infof("port:%s and roller:%s task docking timed out, please check the task sheet: %s\n", mainTask.PortID, mainTask.RollerID, mainTask.MainTaskID)
@@ -214,9 +197,7 @@ func AutoTaskCancel() {
 
 				//更新主任务状态，取消任务！
 				mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", mainTask.Status, global.GetStatusMsg(mainTask.Status))
-				mainTask.Status = global.Failed
-				if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf("UpdateMainTaskTODB err: %v", err)
+				if !fireMainEvent(&mainTask, taskfsm.EvAbnormalCleanup, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
 					continue
 				}
 
@@ -238,6 +219,7 @@ func AutoTaskCancel() {
 			tcsTask, _ := taskdao.NewTcstaskdao().GetTcsTaskByMainTaskID(mainTask.MainTaskID)
 			rollerTask, _ := taskdao.NewRollertaskdao().GetRollerTaskByMainTaskID(mainTask.MainTaskID)
 			agvTask, _ := taskdao.NewAgvtaskdao().GetAgvTaskByMainTaskID(mainTask.MainTaskID)
+			reasonStatus := mainTask.Status
 
 			// 1.如果是AgvMoving状态，则直接全解锁，锁住没意义。其他状态就代表，是在料口点了，则不能解锁agv
 			if agvTask.TaskStatus == global.AgvMoving {
@@ -249,19 +231,13 @@ func AutoTaskCancel() {
 
 				// 把子任务表标记失败
 				if tcsTask.PortTaskStatus != global.Failed {
-					tcsTask.PortTaskStatus = global.Failed
-					_ = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask)
+					_ = fireTcsEvent(&tcsTask, taskfsm.EvCancelled, nil)
 				}
 				if rollerTask.RollerTaskStatus != global.Failed {
-					rollerTask.RollerTaskStatus = global.Failed
-					_ = taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask)
+					_ = fireRollerEvent(&rollerTask, taskfsm.EvCancelled, nil)
 				}
 				if agvTask.TaskStatus != global.Failed {
-					agvTask.TaskStatus = global.Failed
-					err = repair.AreaWithAgvUpdata(agvTask)
-					if err != nil {
-						log.Logger.Errorf(err.Error())
-					}
+					_ = fireAgvEvent(&agvTask, taskfsm.EvCancelled, nil)
 				}
 
 				// 直接解锁设备
@@ -274,59 +250,37 @@ func AutoTaskCancel() {
 				_ = basedao.NewAgvDao().UpdateAgvStatus(agv)
 			} else if agvTask.TaskStatus == global.AgvMovingToRepair || agvTask.TaskStatus == global.AgvArrivedInRepair { // ng
 				if agvTask.TaskStatus != global.Failed {
-					agvTask.TaskStatus = global.Failed
-
-					err = repair.AreaWithAgvUpdata(agvTask)
-					if err != nil {
-						log.Logger.Errorf(err.Error())
-					}
+					_ = fireAgvEvent(&agvTask, taskfsm.EvCancelled, nil)
 				}
 
 				agv, _ := basedao.NewAgvDao().GetAgvByAgvID(mainTask.AgvID)
 				agv.Lock = -1
 				_ = basedao.NewAgvDao().UpdateAgvStatus(agv)
 			} else if agvTask.TaskStatus == global.AgvContinue { // 这种情况应该是并发问题，小概率发生事件。发给mcs任务继续了，RCS完成任务，在回传到达的请求前。RCS任务取消那边的函数检查到没任务，就先标记为RCS任务取消了
-				// 更新主任务状态
-				mainTask.Status = global.MainTaskFinished
-				if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf("Maintaskdao.UpdateMainTaskTODB err: %v", err)
-				}
-
 				// 更新AgvTask中状态
-				agvTask.TaskStatus = global.DeviceTaskStatus4Finished
-				err = repair.AreaWithAgvUpdata(agvTask)
-				if err != nil {
-					log.Logger.Errorf(err.Error())
-				}
+				_ = fireAgvEvent(&agvTask, taskfsm.EvContinueCompleted, nil)
+				// 原实现先写主任务 Finished，随后统一写 Failed；最终态仍是 Failed，
+				// 这里保留状态文案中对应的值。
+				reasonStatus = global.MainTaskFinished
 
 				// 解锁agv，跟agvCallback那边逻辑一样
 				agv, _ := basedao.NewAgvDao().GetAgvByAgvID(mainTask.AgvID)
 				agv.Lock = -1
 				_ = basedao.NewAgvDao().UpdateAgvStatus(agv)
 			} else if agvTask.TaskStatus == global.Failed { // agv移动超时，和RCS任务取消有并发问题，这和agv移动超时两边都加限制
-				mainTask.Status = global.Failed
-				if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf("UpdateMainTaskTODB err: %v", err)
-					continue
-				}
+				_ = fireMainEvent(&mainTask, taskfsm.EvRcsCancelResolvedFailed, nil)
 				continue
 			} else {
 				// 其他情况（如对接时），设备是不支持mcs远程取消任务的。如果取消，则设备会卡住。所以不能发
 				// 把子任务表标记失败
 				if tcsTask.PortTaskStatus != global.Failed {
-					tcsTask.PortTaskStatus = global.Failed
-					_ = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask)
+					_ = fireTcsEvent(&tcsTask, taskfsm.EvCancelled, nil)
 				}
 				if rollerTask.RollerTaskStatus != global.Failed {
-					rollerTask.RollerTaskStatus = global.Failed
-					_ = taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask)
+					_ = fireRollerEvent(&rollerTask, taskfsm.EvCancelled, nil)
 				}
 				if agvTask.TaskStatus != global.Failed {
-					agvTask.TaskStatus = global.Failed
-					err = repair.AreaWithAgvUpdata(agvTask)
-					if err != nil {
-						log.Logger.Errorf(err.Error())
-					}
+					_ = fireAgvEvent(&agvTask, taskfsm.EvCancelled, nil)
 				}
 
 				// 查询设备状态表，任务编号清空就代表重启过了，再解锁设备
@@ -373,10 +327,8 @@ func AutoTaskCancel() {
 			}
 
 			// 3.把主任务状态改为fail
-			mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", mainTask.Status, "RCS manually canceled the task")
-			mainTask.Status = global.Failed
-			if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-				log.Logger.Errorf("UpdateMainTaskTODB err: %v", err)
+			mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", reasonStatus, "RCS manually canceled the task")
+			if !fireMainEvent(&mainTask, taskfsm.EvRcsCancelResolvedFailed, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
 				continue
 			}
 		}
@@ -418,10 +370,7 @@ func CancelSubtasks(mainTask taskmodel.MainTask) bool {
 			}
 
 			// 更新Buffer(TCS)任务状态
-			tcsTask.PortTaskStatus = global.Failed // Buffer(TCS)任务状态改为手动任务取消
-			tcsTask.UpdateTime = time.Now()
-			if err := taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask); err != nil {
-				log.Logger.Errorf(err.Error())
+			if !fireTcsEvent(&tcsTask, taskfsm.EvCancelled, nil) {
 				return false
 			}
 		}
@@ -443,10 +392,7 @@ func CancelSubtasks(mainTask taskmodel.MainTask) bool {
 			}
 
 			// 更新Roller任务状态
-			rollerTask.RollerTaskStatus = global.Failed // Roller任务状态改为手动任务取消
-			rollerTask.UpdateTime = time.Now()
-			if err := taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask); err != nil {
-				log.Logger.Errorf(err.Error())
+			if !fireRollerEvent(&rollerTask, taskfsm.EvCancelled, nil) {
 				return false
 			}
 		}
@@ -467,9 +413,7 @@ func CancelSubtasks(mainTask taskmodel.MainTask) bool {
 			}
 
 			// 更新AGV任务状态
-			agvTask.TaskStatus = global.Failed // AGV任务状态改为手动任务取消
-			agvTask.UpdateTime = time.Now()
-			err := repair.AreaWithAgvUpdata(agvTask)
+			err := repair.AreaWithAgvUpdata(agvTask, taskfsm.EvCancelled, nil)
 			if err != nil {
 				log.Logger.Errorf(err.Error())
 				return false

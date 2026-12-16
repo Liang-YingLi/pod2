@@ -1,6 +1,7 @@
 package manual
 
 import (
+	"context"
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"pod2/log"
 	"pod2/service/rcs"
 	"pod2/service/repair"
+	"pod2/service/taskfsm"
 	"pod2/service/taskhandler"
 	"time"
 )
@@ -160,11 +162,12 @@ func TaskRecover(c *gin.Context) {
 
 				if tcsTask.PortTaskStatus != global.Failed {
 					// 更新Buffer(TCS)任务状态
-					tcsTask.PortTaskStatus = global.Failed
 					tcsTask.UpdateTime = time.Now()
-					if err := taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask); err != nil {
-						log.Logger.Errorf(err.Error())
+					if res, fireErr := taskfsm.FireTcs(context.Background(), tcsTask.TcsTaskID, taskfsm.EvCancelled, nil); fireErr != nil {
+						log.Logger.Errorf(fireErr.Error())
 						return
+					} else if !res.Applied {
+						log.Logger.Warnf("tcs task cancellation ignored: %+v", res)
 					}
 				}
 			}
@@ -175,11 +178,12 @@ func TaskRecover(c *gin.Context) {
 
 				if rollerTask.RollerTaskStatus != global.Failed {
 					// 更新Roller任务状态
-					rollerTask.RollerTaskStatus = global.Failed // Roller任务状态改为手动任务取消
 					rollerTask.UpdateTime = time.Now()
-					if err := taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask); err != nil {
-						log.Logger.Errorf(err.Error())
+					if res, fireErr := taskfsm.FireRoller(context.Background(), rollerTask.RollerTaskID, taskfsm.EvCancelled, nil); fireErr != nil {
+						log.Logger.Errorf(fireErr.Error())
 						return
+					} else if !res.Applied {
+						log.Logger.Warnf("roller task cancellation ignored: %+v", res)
 					}
 				}
 			}
@@ -197,9 +201,8 @@ func TaskRecover(c *gin.Context) {
 					}
 
 					// 更新AGV任务状态
-					agvTask.TaskStatus = global.Failed // AGV任务状态改为手动任务取消
 					agvTask.UpdateTime = time.Now()
-					err = repair.AreaWithAgvUpdata(agvTask)
+					err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvCancelled, nil)
 					if err != nil {
 						log.Logger.Errorf(err.Error())
 						return
@@ -213,9 +216,12 @@ func TaskRecover(c *gin.Context) {
 				return
 			}
 
-			mainTask.Status = global.Failed
 			mainTask.CancelReason = fmt.Sprintf("roller人工点击任务恢复，上层任务状态为%v，下层任务状态为%v", taskRecoverDTO.UpperFloor.TaskStatus, taskRecoverDTO.LowerFloor.TaskStatus)
-			_ = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask)
+			if res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvManualRecover, map[string]interface{}{"cancel_reason": mainTask.CancelReason}); fireErr != nil {
+				log.Logger.Errorf("task recover main task transition failed: %v", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("manual recover transition ignored: %+v", res)
+			}
 		}
 	}
 	if rollerDockingTimeOutTaskNum == 0 {

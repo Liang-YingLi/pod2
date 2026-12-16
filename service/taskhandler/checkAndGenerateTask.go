@@ -1,6 +1,7 @@
 package taskhandler
 
 import (
+	"context"
 	"fmt"
 	"pod2/db/dao/basedao"
 	"pod2/db/dao/taskdao"
@@ -8,6 +9,7 @@ import (
 	"pod2/db/model/vo"
 	"pod2/global"
 	"pod2/log"
+	"pod2/service/taskfsm"
 )
 
 func CheckAndGenMidWareTask() {
@@ -144,15 +146,22 @@ func CheckAndGenMidWareTask() {
 					log.Logger.Errorf("CancelSubtasks err: Cancel subtask failed!")
 				}
 
-				mainTask.Status = global.FailCreateSubTasks
-				if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf("After resending six times, update the status of the main task to Subtask Creation Failed :%s\n", err.Error())
+				res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailed, nil)
+				if fireErr != nil {
+					log.Logger.Errorf("After resending six times, update the status of the main task to Subtask Creation Failed :%s\n", fireErr.Error())
+				} else if !res.Applied {
+					log.Logger.Warnf("subtask creation failure transition ignored: %+v", res)
 				}
 
-				mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", mainTask.Status, genTaskErrInfo.ErrInfo)
-				mainTask.Status = global.Failed
+				mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", global.FailCreateSubTasks, genTaskErrInfo.ErrInfo)
 				if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
 					log.Logger.Errorf("After resending six times, update the status of the main task to Subtask Creation Failed: %s\n", err.Error())
+				}
+				res, fireErr = taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailedResolved, nil)
+				if fireErr != nil {
+					log.Logger.Errorf("After resending six times, update the status of the main task to Failed: %s\n", fireErr.Error())
+				} else if !res.Applied {
+					log.Logger.Warnf("subtask creation failure resolve ignored: %+v", res)
 				}
 
 				if genTaskErrInfo.ObjectType == global.Roller {

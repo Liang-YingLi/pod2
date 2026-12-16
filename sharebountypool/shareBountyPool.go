@@ -15,6 +15,7 @@ import (
 	"pod2/redis"
 	"pod2/redis/redisdao"
 	"pod2/redis/redismodel"
+	"pod2/service/taskfsm"
 	"pod2/utils/errmsg"
 	"regexp"
 	"strconv"
@@ -236,11 +237,10 @@ func MainTaskSearchWorker(bountyTask redismodel.BountyMission) {
 			return
 		}
 
-		var mainTask taskmodel.MainTask
-		mainTask.MainTaskID = bountyTask.MainTaskID
-		mainTask.Status = global.Raw
-		if err = taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); err != nil {
-			log.Logger.Errorf("Worker assigned to task execution failed, reset task | Error:%v \n", err)
+		if res, fireErr := taskfsm.FireMain(context.Background(), bountyTask.MainTaskID, taskfsm.EvDispatchRollback, nil); fireErr != nil {
+			log.Logger.Errorf("Worker assigned to task execution failed, reset task | Error:%v \n", fireErr)
+		} else if !res.Applied {
+			log.Logger.Warnf("Worker assigned to task execution failed, rollback ignored: %+v", res)
 		}
 
 		worker.Status = global.Waiting
@@ -329,16 +329,19 @@ func agvCallTask(task redismodel.BountyMission, worker taskmodel.Worker, execute
 		return false
 	}
 
-	var mainTask taskmodel.MainTask
-	mainTask.MainTaskID = task.MainTaskID
-	mainTask.Status = global.AgvDispatched
-	mainTask.AgvID = worker.AgvID
-	mainTask.RollerID = worker.VehiclesID
-	mainTask.PortFloor = portFloor
-	mainTask.ExecuteFloors = executeFloors
-	mainTask.BountyCount = task.InitBounty
-	if errMsg := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); errMsg != nil {
-		log.Logger.Errorf("Maintaskdao.UpdateMainTaskTODB err: %v", errMsg)
+	res, err := taskfsm.FireMain(context.Background(), task.MainTaskID, taskfsm.EvDispatch, map[string]interface{}{
+		"agv_id":         worker.AgvID,
+		"roller_id":      worker.VehiclesID,
+		"port_floor":     portFloor,
+		"execute_floors": executeFloors,
+		"bounty_count":   task.InitBounty,
+	})
+	if err != nil {
+		log.Logger.Errorf("Maintaskdao.UpdateMainTaskTODB err: %v", err)
+		return false
+	}
+	if !res.Applied {
+		log.Logger.Errorf("assign worker ignored for main task %s: %+v", task.MainTaskID, res)
 		return false
 	}
 

@@ -202,25 +202,9 @@ func (maintaskdao *Maintaskdao) GetMainTasksByPortIDForUpdate(portID string) ([]
 // UpdateMainTaskTODB 通过主任务id更新，而非id
 func (maintaskdao *Maintaskdao) UpdateMainTaskTODB(mainTask taskmodel.MainTask) error {
 	mainTask.UpdateTime = time.Now()
-	result := maintaskdao.DB.Model(&mainTask).Where("main_task_id = ?", mainTask.MainTaskID).Updates(mainTask)
-	if result.Error != nil {
-		return result.Error
-	}
-	return nil
-}
-
-// UpdateMainTaskStatus 只更新主任务状态和时间
-func (maintaskdao *Maintaskdao) UpdateMainTaskStatus(mainTask taskmodel.MainTask) error {
-	mainTask.UpdateTime = time.Now()
-	result := maintaskdao.DB.Model(&mainTask).Where("main_task_id = ?", mainTask.MainTaskID).Select("status", "update_time").Updates(mainTask)
-	if result.Error != nil {
-		return result.Error
-	}
-	return nil
-}
-
-func (maintaskdao *Maintaskdao) UpdateDockingStart(mainTask taskmodel.MainTask) error {
-	result := maintaskdao.DB.Model(&mainTask).Select("status", "docking_start", "update_time").Updates(mainTask)
+	// Lifecycle status is owned by taskfsm.FireMain; generic field updates
+	// must never overwrite it from a stale snapshot.
+	result := maintaskdao.DB.Model(&mainTask).Where("main_task_id = ?", mainTask.MainTaskID).Omit("Status").Updates(mainTask)
 	if result.Error != nil {
 		return result.Error
 	}

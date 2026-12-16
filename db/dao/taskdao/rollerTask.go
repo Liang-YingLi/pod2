@@ -73,7 +73,7 @@ func (rollertaskdao *Rollertaskdao) CreateRollerTask(rollerTask taskmodel.Roller
 
 func (rollertaskdao *Rollertaskdao) UpdateRollerTaskTODB(rollerTask taskmodel.RollerTask) error {
 	rollerTask.UpdateTime = time.Now()
-	result := rollertaskdao.DB.Model(&rollerTask).Where("roller_task_id = ?", rollerTask.RollerTaskID).Updates(rollerTask)
+	result := rollertaskdao.DB.Model(&rollerTask).Where("roller_task_id = ?", rollerTask.RollerTaskID).Omit("RollerTaskStatus").Updates(rollerTask)
 	if result.Error != nil {
 		// log.Logger.Errorf("update rollerTask failed, %v", result.Error)
 		return result.Error

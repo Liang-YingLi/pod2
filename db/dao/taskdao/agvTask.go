@@ -117,6 +117,7 @@ func (agvtaskdao *Agvtaskdao) UpdateAgvTaskTODB(agvTask taskmodel.AgvTask) error
 	agvTask.UpdateTime = time.Now()
 	result := agvtaskdao.DB.Model(&agvTask).
 		Where("agv_task_id = ?", agvTask.AgvTaskID).
+		Omit("TaskStatus").
 		Updates(agvTask)
 
 	if result.Error != nil {

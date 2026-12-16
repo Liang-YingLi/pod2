@@ -1,10 +1,12 @@
 package taskhandler
 
 import (
+	"context"
 	"pod2/db/dao/taskdao"
 	"pod2/global"
 	"pod2/log"
 	rollerAPI "pod2/service/roller"
+	"pod2/service/taskfsm"
 )
 
 func CheckDockingStatus() {
@@ -64,9 +66,11 @@ func CheckDockingStatus() {
 		// 判断 portObj.PortTaskStatus == DockingCompleted && rollerObj.RollerTaskStatus == DockingCompleted
 		// 为真的话，更新MainTask中的status的值为 status:DockingCompleted
 		if portTask.PortTaskStatus == global.DockingCompleted && rollerTask.RollerTaskStatus == global.DockingCompleted { //  global.SubtaskFinished 换掉 DockingCompleted
-			mainTask.Status = global.DockingCompleted // 对接完成
-			if err = taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); err != nil {
-				log.Logger.Errorf("Failed to modify the main task status to DockingCompleted. Error message: %s\n", err)
+			res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvDockingCompleted, nil)
+			if fireErr != nil {
+				log.Logger.Errorf("Failed to modify the main task status to DockingCompleted. Error message: %s\n", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("main docking completed transition ignored: %+v", res)
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package taskhandler
 
 import (
+	"context"
 	"pod2/db/dao/basedao"
 	"pod2/db/dao/taskdao"
 	"pod2/db/model/basemodel"
@@ -10,6 +11,7 @@ import (
 	"pod2/log"
 	"pod2/service/rcs"
 	"pod2/service/roller"
+	"pod2/service/taskfsm"
 	"pod2/service/tcs"
 	"time"
 )
@@ -40,7 +42,7 @@ func Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo
 	rcs.CancelIdleScheduleAgvTask(agvBody)
 
 	//更新任务数据AgvTask、RollerTask、TcsTask、MainTask
-	agvBool := UpdateAgvTask(updateAgvTaskData, global.AgvMoving)
+	agvBool := UpdateAgvTask(updateAgvTaskData)
 	if !agvBool {
 		log.Logger.Errorf("An exception occurred in the database update when updating the task record! The request to generate the Agv sub-task was sent successfully. ")
 		return false, genTaskErrInfo
@@ -59,23 +61,26 @@ func Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo
 	}
 
 	// TODO 可以移到写入数据库操作前，如果不符合有的数据不用写入数据库 2024/06/06
-	var mainTask = taskmodel.MainTask{
-		MainTaskID:   updateAgvTaskData.MainTaskID,
-		AgvTaskID:    updateAgvTaskData.AgvTaskCodeForm,
-		RollerTaskID: updateRollerTaskData.RollerTaskCodeForm,
-		TcsTaskID:    updateTcsTaskData.TcsTaskCodeForm,
-		Status:       global.AgvMoving, //global.MainTaskExecuting
-		RcsStartTime: time.Now(),
-	}
-	if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+	result, err := taskfsm.FireMain(context.Background(), updateAgvTaskData.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
+		"agv_task_id":    updateAgvTaskData.AgvTaskCodeForm,
+		"roller_task_id": updateRollerTaskData.RollerTaskCodeForm,
+		"tcs_task_id":    updateTcsTaskData.TcsTaskCodeForm,
+		"rcs_start_time": time.Now(),
+	})
+	if err != nil {
 		log.Logger.Errorf("Failed to update the status of MainTask to MainTaskExecuting => | %s\n", err.Error())
+		return false, genTaskErrInfo
+	}
+	if !result.Applied {
+		log.Logger.Errorf("Failed to update MainTask %s to AgvMoving: ignored=%v conflict=%v from=%s",
+			updateAgvTaskData.MainTaskID, result.Ignored, result.Conflict, result.From)
 		return false, genTaskErrInfo
 	}
 
 	return true, genTaskErrInfo
 }
 
-func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask, agvTaskStatus string) bool {
+func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask) bool {
 	//更新MainTask中的 AGVTaskID， status：AgvMoving,RCSStartTime
 	if updateAgvTaskData.AgvTaskCodeForm != "" {
 		// 新增AgvTask
@@ -83,7 +88,7 @@ func UpdateAgvTask(updateAgvTaskData rcs.UpdateAgvTask, agvTaskStatus string) bo
 		agvTask.AgvCode = updateAgvTaskData.AgvCode
 		agvTask.AgvTaskID = updateAgvTaskData.AgvTaskCodeForm
 		agvTask.MainTaskID = updateAgvTaskData.MainTaskID
-		agvTask.TaskStatus = agvTaskStatus
+		agvTask = taskfsm.NewAgvTask(agvTask)
 		agvTask.TaskType = updateAgvTaskData.TaskType
 		agvTask.Priority = updateAgvTaskData.Priority
 		agvTask.StartTime = updateAgvTaskData.RcsStartTime
@@ -141,7 +146,7 @@ func updateRollerTask(updateRollerTaskData roller.UpdateRollerTask) bool {
 			var rollerTask taskmodel.RollerTask
 			rollerTask.RollerID = updateRollerTaskData.RollerID
 			rollerTask.RollerTaskID = updateRollerTaskData.RollerTaskCodeForm // 返回生成的Roller任务单号
-			rollerTask.RollerTaskStatus = global.DeviceTaskStatus4Ready
+			rollerTask = taskfsm.NewRollerTask(rollerTask)
 			rollerTask.RollerTaskType = updateRollerTaskData.TaskType
 			rollerTask.MainTaskID = updateRollerTaskData.MainTaskID
 			rollerTask.ExecuteFloors = updateRollerTaskData.ExecuteFloors
@@ -168,12 +173,11 @@ func updateTcsTask(updateTcsTaskData tcs.UpdateTcsTask) bool {
 		tcsTask.TcsTaskID = updateTcsTaskData.TcsTaskCodeForm
 		tcsTask.DeviceID = updateTcsTaskData.DeviceID
 		tcsTask.DeviceType = updateTcsTaskData.DeviceType
-		tcsTask.PortTaskStatus = global.DeviceTaskStatus4Ready
+		tcsTask = taskfsm.NewTcsTask(tcsTask)
 		tcsTask.PortTaskType = updateTcsTaskData.TaskType
 		tcsTask.ExecuteFloors = updateTcsTaskData.ExecuteFloors
 		tcsTask.FinishFloors = updateTcsTaskData.FinishFloors
 		tcsTask.MainTaskID = updateTcsTaskData.MainTaskID
-		tcsTask.TaskStatus = "-1"
 		tcsTask.CreateTime = time.Now()
 		tcsTask.UpdateTime = time.Now()
 		err := taskdao.NewTcstaskdao().CreateTcsTask(tcsTask)

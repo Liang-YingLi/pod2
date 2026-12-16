@@ -7,6 +7,7 @@ import (
 	"pod2/db/model/taskmodel"
 	"pod2/global"
 	"pod2/log"
+	"pod2/service/taskfsm"
 	"pod2/utils"
 	"pod2/utils/errmsg"
 	"time"
@@ -146,7 +147,6 @@ func CreateLoad(loadPort basemodel.Port, caller string, DeviceID string) error {
 		// 生成mainTask
 		mainTask := taskmodel.MainTask{
 			MainTaskID:  loadPort.LoadType + utils.GenerateID(time.Now()),
-			Status:      global.Raw,
 			TaskType:    taskType, //上料
 			DeviceID:    DeviceID,
 			PortID:      loadPort.PortID,
@@ -159,7 +159,7 @@ func CreateLoad(loadPort basemodel.Port, caller string, DeviceID string) error {
 		}
 
 		//将mainTask存入数据库
-		if err := taskdao.NewMaintaskdao().CreateMainTask(mainTask); err != nil {
+		if err := taskdao.NewMaintaskdao().CreateMainTask(taskfsm.NewMainTask(mainTask)); err != nil {
 			log.Logger.Errorf("Creating a maintask and storing it into the database failed. err: %v", errmsg.GetErrMsg(errmsg.ErrorCreateUnload))
 			return err
 		}
@@ -220,7 +220,6 @@ func CreateUnload(unloadPort basemodel.Port, caller string, DeviceID string) err
 
 		mainTask := taskmodel.MainTask{
 			MainTaskID:  MainTaskID,
-			Status:      global.Raw,
 			TaskType:    taskType,
 			DeviceID:    DeviceID,
 			PortID:      unloadPort.PortID,
@@ -233,7 +232,7 @@ func CreateUnload(unloadPort basemodel.Port, caller string, DeviceID string) err
 		}
 
 		//将mainTask存入数据库
-		if err := taskdao.NewMaintaskdao().CreateMainTask(mainTask); err != nil {
+		if err := taskdao.NewMaintaskdao().CreateMainTask(taskfsm.NewMainTask(mainTask)); err != nil {
 			log.Logger.Errorf("Creating a maintask and storing it into the database failed. err: %v", errmsg.GetErrMsg(errmsg.ErrorCreateUnload))
 			return err
 		}

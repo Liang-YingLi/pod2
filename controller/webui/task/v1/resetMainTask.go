@@ -1,12 +1,14 @@
 package v1
 
 import (
+	"context"
 	"fmt"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"pod2/db/dao/taskdao"
 	"pod2/global"
 	"pod2/log"
+	"pod2/service/taskfsm"
 	"pod2/service/taskhandler"
 	"time"
 )
@@ -32,10 +34,17 @@ func (t *TaskController) ResetMainTask(c *gin.Context) {
 	// 1.修改MainTask的状态
 	mainTask, _ := taskdao.NewMaintaskdao().GetMainTaskByID(requestParam.MainTaskID)
 	if mainTask.Status != global.Docking {
-		mainTask.Status = global.MainTaskFrontCancel
-		if err := taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
+		if mainTask.Status != global.MainTaskFrontCancel {
+			res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvFrontEndCancel, nil)
+			if fireErr != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": fireErr.Error()})
+				return
+			}
+			if !res.Applied {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("reset transition ignored: %+v", res)})
+				return
+			}
+			res.ApplyMain(&mainTask)
 		}
 		// 2.解锁小车和port锁
 		var cancelSubtasksError error
@@ -48,12 +57,14 @@ func (t *TaskController) ResetMainTask(c *gin.Context) {
 			// 检查任务状态是否不是 Failed 也不是 Finished
 			if agvTask.TaskStatus != global.Failed && agvTask.TaskStatus != global.DeviceTaskStatus4Finished {
 				// 修改任务状态为 Failed
-				agvTask.TaskStatus = global.Failed
 				agvTask.UpdateTime = time.Now()
-				// 调用 UpdateAgvTaskTODB 方法更新任务到数据库
-				err := taskdao.NewAgvtaskdao().UpdateAgvTaskTODB(agvTask)
-				if err != nil {
-					log.Logger.Errorf("UpdateAgvTaskTODB err: %v", err)
+				res, fireErr := taskfsm.FireAgv(context.Background(), agvTask.AgvTaskID, taskfsm.EvCancelled, nil)
+				if fireErr != nil {
+					log.Logger.Errorf("UpdateAgvTaskTODB err: %v", fireErr)
+					continue
+				}
+				if !res.Applied {
+					log.Logger.Warnf("reset agv task transition ignored: %+v", res)
 					continue
 				}
 			}
@@ -61,11 +72,16 @@ func (t *TaskController) ResetMainTask(c *gin.Context) {
 
 		// 3. 把主任务状态改为 fail
 		mainTask.CancelReason = fmt.Sprintf("Abnormal state,mainTask.Status = %v。%v", mainTask.Status, "The task was cancelled manually from the front end.")
-		mainTask.Status = global.Failed
-		if err := taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-			log.Logger.Errorf("UpdateMainTaskTODB err: %v", err)
+		res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvCancelCompleted, map[string]interface{}{"cancel_reason": mainTask.CancelReason})
+		if fireErr != nil {
+			log.Logger.Errorf("UpdateMainTaskTODB err: %v", fireErr)
 			return
 		}
+		if !res.Applied {
+			log.Logger.Warnf("reset final transition ignored: %+v", res)
+			return
+		}
+		res.ApplyMain(&mainTask)
 		if cancelSubtasksError != nil {
 			log.Logger.Errorf("CancelSubtasks error: %v", cancelSubtasksError)
 		}

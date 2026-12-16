@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"pod2/db/dao/basedao"
@@ -10,6 +11,7 @@ import (
 	"pod2/db/model/taskmodel"
 	"pod2/global"
 	"pod2/log"
+	"pod2/service/taskfsm"
 
 	"github.com/gin-gonic/gin"
 	// "pod2/service/taskHandler"
@@ -119,8 +121,11 @@ func DeviceTaskCallback(c *gin.Context) {
 			}
 		}
 		if finishFlag {
-			rollerTask.RollerTaskStatus = global.DockingCompleted
-			_ = taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask)
+			if res, fireErr := taskfsm.FireRoller(context.Background(), rollerTask.RollerTaskID, taskfsm.EvAllFloorsFinished, nil); fireErr != nil {
+				log.Logger.Errorf("update roller task status to DockingCompleted failed: %v", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("roller docking-completed transition ignored: %+v", res)
+			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{
@@ -170,8 +175,11 @@ func DeviceTaskCallback(c *gin.Context) {
 			}
 		}
 		if finishFlag {
-			bufferTask.PortTaskStatus = global.DockingCompleted
-			_ = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(bufferTask)
+			if res, fireErr := taskfsm.FireTcs(context.Background(), bufferTask.TcsTaskID, taskfsm.EvAllFloorsFinished, nil); fireErr != nil {
+				log.Logger.Errorf("update buffer task status to DockingCompleted failed: %v", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("buffer docking-completed transition ignored: %+v", res)
+			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{
@@ -200,8 +208,7 @@ func DeviceTaskCallback(c *gin.Context) {
 		}
 
 		// 更新lifterTask.TaskStatus
-		lifterTask.TaskStatus = lifterTaskInfo.TaskStatus
-		if err = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(lifterTask); err != nil {
+		if err = taskdao.NewTcstaskdao().UpdateTcsDeviceTaskStatus(lifterTask.TcsTaskID, lifterTaskInfo.TaskStatus); err != nil {
 			log.Logger.Errorf("update lifterTask.TaskStatus failed: %v \n", err)
 		}
 
@@ -210,8 +217,14 @@ func DeviceTaskCallback(c *gin.Context) {
 			for index := range lifterTask.FinishFloors {
 				lifterTask.FinishFloors[index].FinishStatus = "finish"
 			}
-			lifterTask.PortTaskStatus = global.DockingCompleted
-			_ = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(lifterTask)
+			if err = taskdao.NewTcstaskdao().UpdateTcsFinishFloors(lifterTask.TcsTaskID, lifterTask.FinishFloors); err != nil {
+				log.Logger.Errorf("update lifterTask.FinishFloors failed: %v", err)
+			}
+			if res, fireErr := taskfsm.FireTcs(context.Background(), lifterTask.TcsTaskID, taskfsm.EvAllFloorsFinished, nil); fireErr != nil {
+				log.Logger.Errorf("update lifter task status to DockingCompleted failed: %v", fireErr)
+			} else if !res.Applied {
+				log.Logger.Warnf("lifter docking-completed transition ignored: %+v", res)
+			}
 		}
 
 		c.JSON(http.StatusOK, gin.H{

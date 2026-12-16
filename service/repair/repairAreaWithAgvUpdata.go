@@ -1,22 +1,37 @@
 package repair
 
 import (
+	"context"
+	"fmt"
 	"pod2/db/dao/basedao"
-	"pod2/db/dao/taskdao"
 	"pod2/db/model/taskmodel"
 	"pod2/global"
 	"pod2/log"
+	"pod2/service/taskfsm"
 	"time"
 )
 
-func AreaWithAgvUpdata(agvTask taskmodel.AgvTask) error {
+// AreaWithAgvUpdata is the single place that applies an AGV subtask state
+// transition and maintains the DownNg repair-area counter in the same call.
+func AreaWithAgvUpdata(agvTask taskmodel.AgvTask, event taskfsm.Event, fields map[string]interface{}) error {
+	res, err := taskfsm.FireAgv(context.Background(), agvTask.AgvTaskID, event, fields)
+	if err != nil {
+		return err
+	}
+	if !res.Applied {
+		if res.Ignored {
+			return nil
+		}
+		return fmt.Errorf("agv task %s transition %s ignored: %+v", agvTask.AgvTaskID, event, res)
+	}
+
 	// Step 1: Check for DownNg task and update TaskNum accordingly
 	if agvTask.TaskType == "DownNg" {
 		repairArea, _ := basedao.NewRepairAreaDao().GetRepairAreaByLocation(agvTask.ManualRepairPosition.PositionCode)
-		if agvTask.TaskStatus == global.DeviceTaskStatus4Finished || agvTask.TaskStatus == "Failed" {
+		if res.To == global.DeviceTaskStatus4Finished || res.To == global.Failed {
 			// If the status is "Finish" or "Failed", decrease TaskNum
 			repairArea.TaskNum = repairArea.TaskNum - 1
-		} else if agvTask.TaskStatus == "AgvMoving" {
+		} else if res.To == global.AgvMoving {
 			// If the status is "AgvMoving", increase TaskNum
 			repairArea.TaskNum = repairArea.TaskNum + 1
 		}
@@ -27,11 +42,6 @@ func AreaWithAgvUpdata(agvTask taskmodel.AgvTask) error {
 		if repairAreaUpdateResult.Error != nil {
 			log.Logger.Errorf("error: %v", repairAreaUpdateResult.Error)
 		}
-	}
-	err := taskdao.NewAgvtaskdao().UpdateAgvTaskTODB(agvTask)
-	if err != nil {
-		log.Logger.Errorf(err.Error())
-		return err
 	}
 	return nil
 }

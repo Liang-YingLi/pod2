@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"pod2/db/dao/basedao"
@@ -10,6 +11,7 @@ import (
 	"pod2/log"
 	"pod2/service/rcs"
 	"pod2/service/repair"
+	"pod2/service/taskfsm"
 )
 
 type LeaveRepairAreaDTO struct {
@@ -49,8 +51,7 @@ func LeaveRepairArea(c *gin.Context) {
 	log.Logger.Infof("Find the task ticket number leaving the maintenance area. \n  MainTaskID = %v, \n AgvTaskID = %v", agvTask.MainTaskID, agvTask.AgvTaskID)
 
 	// 更新AgvTask状态
-	agvTask.TaskStatus = global.AgvContinue
-	err = repair.AreaWithAgvUpdata(agvTask)
+	err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvLeaveRepair, nil)
 	if err != nil {
 		log.Logger.Errorf("Failed to update the AGV task status (AgvMoving) via snCodeScan. Error: %v", err)
 		return
@@ -58,9 +59,11 @@ func LeaveRepairArea(c *gin.Context) {
 
 	// 更新mainTask状态为AgvMoving
 	mainTask, _ := taskdao.NewMaintaskdao().GetMainTaskByAgvTaskID(agvTask.AgvTaskID)
-	mainTask.Status = global.AgvContinue
-	if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
-		log.Logger.Errorf("Failed to update the main task status to AgvMoving via snCodeScan err: %v \n", err)
+	res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvLeaveRepair, nil)
+	if fireErr != nil {
+		log.Logger.Errorf("Failed to update the main task status to AgvMoving via snCodeScan err: %v \n", fireErr)
+	} else if !res.Applied {
+		log.Logger.Warnf("leave repair main transition ignored: %+v", res)
 	}
 
 	// 发送RCS，让agvContinue

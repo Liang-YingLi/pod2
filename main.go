@@ -9,6 +9,7 @@ import (
 	"pod2/db"
 	"pod2/redis"
 	"pod2/service/rcs"
+	"pod2/service/taskfsm"
 	"pod2/service/taskhandler"
 )
 
@@ -19,6 +20,7 @@ func main() {
 	}()
 
 	db.InitDB()
+	taskfsm.Configure(db.NewDB())
 	redis.InitRedis()
 	redis.ClearRedis()
 

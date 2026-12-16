@@ -1,6 +1,7 @@
 package taskhandler
 
 import (
+	"context"
 	"pod2/db/dao/basedao"
 	"pod2/db/dao/taskdao"
 	"pod2/db/model/basemodel"
@@ -9,6 +10,7 @@ import (
 	"pod2/log"
 	"pod2/service/rcs"
 	"pod2/service/repair"
+	"pod2/service/taskfsm"
 	"time"
 )
 
@@ -23,41 +25,39 @@ func SendTaskContinue() {
 	}
 
 	for _, mainTask := range mainTaskList {
-		mainTask.Status = global.AgvContinue
+		mainEvent := taskfsm.EvContinue
+		agvEvent := taskfsm.EvContinue
 		if mainTask.TaskType == global.TestNgTaskDown {
-			mainTask.Status = global.AgvMovingToRepair
+			mainEvent = taskfsm.EvMoveToRepair
+			agvEvent = taskfsm.EvMoveToRepair
 		}
 
-		if updateErr := taskdao.NewMaintaskdao().UpdateMainTaskStatus(mainTask); updateErr != nil {
-			log.Logger.Errorf("There is an exception when updating the main task status to AgvContinue:%s\n", updateErr.Error())
+		res, fireErr := taskfsm.FireMain(context.Background(), mainTask.MainTaskID, mainEvent, nil)
+		if fireErr != nil {
+			log.Logger.Errorf("There is an exception when updating the main task status to AgvContinue:%s\n", fireErr.Error())
+		} else if !res.Applied {
+			log.Logger.Warnf("main task continue transition ignored: %+v", res)
 		}
 
 		// 更新AgvTask 任务状态 status:AgvContinue
 		var agvTask taskmodel.AgvTask
 		agvTask.AgvTaskID = mainTask.AgvTaskID
-		agvTask.TaskStatus = global.AgvContinue
-		if mainTask.TaskType == global.TestNgTaskDown {
-			agvTask.TaskStatus = global.AgvMovingToRepair
-		}
-
-		err = repair.AreaWithAgvUpdata(agvTask)
+		err = repair.AreaWithAgvUpdata(agvTask, agvEvent, nil)
 		if err != nil {
 			log.Logger.Errorf("There is an exception in updating the status of the AgvTask. :%s\n", err.Error())
 		}
 
 		//更新RollerTask和TcsTask的任务状态 Finished
-		var tcsTask taskmodel.TcsTask
-		tcsTask.TcsTaskID = mainTask.TcsTaskID
-		tcsTask.PortTaskStatus = global.DeviceTaskStatus4Finished
-		if err = taskdao.NewTcstaskdao().UpdateTcsTaskTODB(tcsTask); err != nil {
-			log.Logger.Errorf("There is an exception in updating the status of the TcsTask:%s\n", err.Error())
+		if res, fireErr := taskfsm.FireTcs(context.Background(), mainTask.TcsTaskID, taskfsm.EvContinueCompleted, nil); fireErr != nil {
+			log.Logger.Errorf("There is an exception in updating the status of the TcsTask:%s\n", fireErr.Error())
+		} else if !res.Applied {
+			log.Logger.Warnf("tcs task continue transition ignored: %+v", res)
 		}
 
-		var rollerTask taskmodel.RollerTask
-		rollerTask.RollerTaskID = mainTask.RollerTaskID
-		rollerTask.RollerTaskStatus = global.DeviceTaskStatus4Finished
-		if err = taskdao.NewRollertaskdao().UpdateRollerTaskTODB(rollerTask); err != nil {
-			log.Logger.Errorf("There is an exception in updating the status of the RollerTask:%s\n", err.Error())
+		if res, fireErr := taskfsm.FireRoller(context.Background(), mainTask.RollerTaskID, taskfsm.EvContinueCompleted, nil); fireErr != nil {
+			log.Logger.Errorf("There is an exception in updating the status of the RollerTask:%s\n", fireErr.Error())
+		} else if !res.Applied {
+			log.Logger.Warnf("roller task continue transition ignored: %+v", res)
 		}
 
 		var port basemodel.Port

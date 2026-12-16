@@ -1,35 +1,37 @@
 package global
 
 import (
+	"pod2/taskstatus"
 	"time"
 )
 
 const (
-	//主任务状态
-	FailCreateSubTasks               = "11" // [11] 子任务创建失败（27、28、30）
-	MainTaskDemandCancel             = "20" // [20] 抵达料口前，检查到执行层的需求已经被取消了，停止吐片，取消任务
-	DemandChangeAndFloorsMismatching = "21" // [21] 抵达设备时，检查料口需求已经改变，且roller无合适floor用于上下料，取消任务
-	LifterTwoFloorTaskInterrupt      = "22" // [22] 针对lifter双层任务的中断，但其实也算任务完成
-	AgvArrivedButDeviceOffline       = "23" // [23] 抵达设备时，检查设备离线，取消任务
-	DockingTimeOut                   = "24" // [24] 从agv到达开始计数，设备对接超时。只能人工处理，不能系统自动取消
-	MainTaskFrontCancel              = "frontCancel"
+	// Task lifecycle status values are defined once in the taskstatus package.
+	// These aliases keep existing call sites/tests compatible while the state
+	// machine becomes the only code allowed to write the status fields.
+	FailCreateSubTasks               = taskstatus.FailCreateSubTasks
+	MainTaskDemandCancel             = taskstatus.MainTaskDemandCancel
+	DemandChangeAndFloorsMismatching = taskstatus.DemandChangeAndFloorsMismatching
+	LifterTwoFloorTaskInterrupt      = taskstatus.LifterTwoFloorTaskInterrupt
+	AgvArrivedButDeviceOffline       = taskstatus.AgvArrivedButDeviceOffline
+	DockingTimeOut                   = taskstatus.DockingTimeOut
+	MainTaskFrontCancel              = taskstatus.MainTaskFrontCancel
 
-	Raw                = "Raw"        // 1.等待分配Worker
-	AgvDispatched      = "Dispatched" //2.任务分配Worker成功（触发条件完成）
-	AgvMoving          = "AgvMoving"
-	AgvArrived         = "AgvArrived"
-	Docking            = "Docking"
-	DockingCompleted   = "DockingCompleted"
-	AgvContinue        = "AgvContinue"
-	MainTaskFinished   = "Finished"
-	AgvMovingToRepair  = "AgvMovingToRepair"
-	AgvArrivedInRepair = "AgvArrivedInRepair"
-	MaintaskRCSCancel  = "RCSCancel"
-	Failed             = "Failed"
+	Raw                = taskstatus.Raw
+	AgvDispatched      = taskstatus.AgvDispatched
+	AgvMoving          = taskstatus.AgvMoving
+	AgvArrived         = taskstatus.AgvArrived
+	Docking            = taskstatus.Docking
+	DockingCompleted   = taskstatus.DockingCompleted
+	AgvContinue        = taskstatus.AgvContinue
+	MainTaskFinished   = taskstatus.MainTaskFinished
+	AgvMovingToRepair  = taskstatus.AgvMovingToRepair
+	AgvArrivedInRepair = taskstatus.AgvArrivedInRepair
+	MaintaskRCSCancel  = taskstatus.MaintaskRCSCancel
+	Failed             = taskstatus.Failed
 
-	// 设备任务状态
-	DeviceTaskStatus4Ready    = "Ready"
-	DeviceTaskStatus4Finished = "Finished"
+	DeviceTaskStatus4Ready    = taskstatus.DeviceTaskStatus4Ready
+	DeviceTaskStatus4Finished = taskstatus.DeviceTaskStatus4Finished
 
 	// RCS任务模版
 	Feeding        = "Give"   // 上料

@@ -1,6 +1,7 @@
 package rcs
 
 import (
+	stdctx "context"
 	"github.com/gin-gonic/gin"
 	"net/http"
 	"pod2/db/dao/basedao"
@@ -8,6 +9,7 @@ import (
 	"pod2/global"
 	"pod2/log"
 	"pod2/service/repair"
+	"pod2/service/taskfsm"
 	"time"
 )
 
@@ -78,19 +80,21 @@ func AgvCallback(context *gin.Context) {
 		if mainTask.Status == global.AgvMoving && agvTask.TaskStatus == global.AgvMoving {
 			// 更新AgvTask状态
 			// 必要先更新agvTask表，再mainTask表。否则任务恢复那边，会查到agvTask的到达时间为空，导致出问题
-			agvTask.TaskStatus = global.AgvArrived
 			arrivalTime := time.Now()
-			agvTask.ArrivalTime = &arrivalTime
-			err = repair.AreaWithAgvUpdata(agvTask)
+			err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvArrivedAtPort, map[string]interface{}{"arrival_time": &arrivalTime})
 			if err != nil {
 				log.Logger.Errorf(err.Error())
 			}
 
 			// 更新主任务状态
-			mainTask.Status = global.AgvArrived
-			err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask)
+			res, fireErr := taskfsm.FireMain(stdctx.Background(), mainTask.MainTaskID, taskfsm.EvAgvArrived, nil)
+			if fireErr != nil {
+				err = fireErr
+			}
 			if err != nil {
 				log.Logger.Errorf("Failed to update the main task status to AgvArrived.")
+			} else if !res.Applied {
+				log.Logger.Warnf("main task arrival transition ignored: %+v", res)
 			}
 
 			agv, _ := basedao.NewAgvDao().GetAgvByAgvID(mainTask.AgvID)
@@ -98,10 +102,14 @@ func AgvCallback(context *gin.Context) {
 			_ = basedao.NewAgvDao().UpdateAgvStatus(agv)
 		} else if mainTask.Status == global.AgvContinue && agvTask.TaskStatus == global.AgvContinue { // agv继续任务完成，修改主任务状态为 Finished
 			// 更新主任务状态
-			mainTask.Status = global.MainTaskFinished
-			err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask)
+			res, fireErr := taskfsm.FireMain(stdctx.Background(), mainTask.MainTaskID, taskfsm.EvContinueCompleted, nil)
+			if fireErr != nil {
+				err = fireErr
+			}
 			if err != nil {
 				log.Logger.Errorf("Failed to update the main task status to AgvArrived.")
+			} else if !res.Applied {
+				log.Logger.Warnf("main task completion transition ignored: %+v", res)
 			}
 
 			// 更新Port的最新状态,解锁Port
@@ -115,13 +123,11 @@ func AgvCallback(context *gin.Context) {
 			}
 
 			// 更新AgvTask中状态
-			agvTask.TaskStatus = global.DeviceTaskStatus4Finished
-
-			err = repair.AreaWithAgvUpdata(agvTask)
+			err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvContinueCompleted, nil)
 			if err != nil {
 				log.Logger.Errorf(err.Error())
 			}
-			log.Logger.Infof("Main Task Status: %s | AgvTask && MainTask Finished!\n", mainTask.Status)
+			log.Logger.Infof("Main Task Status: %s | AgvTask && MainTask Finished!\n", res.To)
 
 			//TODO 继续任务完成后更新了MainTask和AgvTask 的任务状态之后，还要重置agv的状态信息
 			//TODO 如果运行在任务在对接完成后就可以接新的任务，就要打断现有后续的任务，需要对先有任务状态进行更新确保正常结束，同时还要重新确定释放AGV的时机
@@ -140,17 +146,20 @@ func AgvCallback(context *gin.Context) {
 			_ = basedao.NewAgvDao().UpdateAgvStatus(agv)
 
 			// 更新AgvTask状态
-			agvTask.TaskStatus = global.AgvArrivedInRepair
-
-			err = repair.AreaWithAgvUpdata(agvTask)
+			err = repair.AreaWithAgvUpdata(agvTask, taskfsm.EvArrivedInRepair, nil)
 			if err != nil {
 				log.Logger.Errorf(err.Error())
 			}
 
 			// 更新mainTask状态为AgvArrivedRepairingArea
-			mainTask.Status = global.AgvArrivedInRepair
-			if err = taskdao.NewMaintaskdao().UpdateMainTaskTODB(mainTask); err != nil {
+			res, fireErr := taskfsm.FireMain(stdctx.Background(), mainTask.MainTaskID, taskfsm.EvArrivedInRepair, nil)
+			if fireErr != nil {
+				err = fireErr
+			}
+			if err != nil {
 				log.Logger.Errorf("Failed to update the main task status to AgvArrivedRepairingArea. err: %v \n", err)
+			} else if !res.Applied {
+				log.Logger.Warnf("main task repair-arrival transition ignored: %+v", res)
 			}
 		} else {
 			log.Logger.Infof("The mainTask of this row is = %v | Error: The status of the main task is abnormal\n", mainTask)

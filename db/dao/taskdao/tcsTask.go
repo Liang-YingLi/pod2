@@ -64,11 +64,31 @@ func (tcstaskdao *Tcstaskdao) GetMainTaskIDByTaskID(taskID string) (string, erro
 func (tcstaskdao *Tcstaskdao) UpdateTcsTaskTODB(tcsTask taskmodel.TcsTask) error {
 	tcsTask.UpdateTime = time.Now()
 	log.Logger.Infof("The task information passed in:%#v", tcsTask)
-	result := tcstaskdao.DB.Model(&tcsTask).Where("tcs_task_id = ?", tcsTask.TcsTaskID).Updates(tcsTask)
+	// PortTaskStatus is the managed lifecycle field and is only written by
+	// taskfsm. TaskStatus is raw device status and remains updatable here.
+	result := tcstaskdao.DB.Model(&tcsTask).Where("tcs_task_id = ?", tcsTask.TcsTaskID).Omit("PortTaskStatus").Updates(tcsTask)
 	if result.Error != nil {
 		return result.Error
 	}
 	return nil
+}
+
+// UpdateTcsDeviceTaskStatus updates the raw status reported by the device.
+// This is not the managed lifecycle status (PortTaskStatus).
+func (tcstaskdao *Tcstaskdao) UpdateTcsDeviceTaskStatus(tcsTaskID, taskStatus string) error {
+	result := tcstaskdao.DB.Model(new(taskmodel.TcsTask)).
+		Where("tcs_task_id = ?", tcsTaskID).
+		Updates(map[string]interface{}{"task_status": taskStatus, "update_time": time.Now()})
+	return result.Error
+}
+
+// UpdateTcsFinishFloors updates only per-floor completion progress. It must
+// not touch raw device status or lifecycle status.
+func (tcstaskdao *Tcstaskdao) UpdateTcsFinishFloors(tcsTaskID string, floors taskmodel.FinishFloors) error {
+	result := tcstaskdao.DB.Model(new(taskmodel.TcsTask)).
+		Where("tcs_task_id = ?", tcsTaskID).
+		Updates(map[string]interface{}{"finish_floors": floors, "update_time": time.Now()})
+	return result.Error
 }
 
 /*func UpdatePortTaskStatusById(PortID string, data string) error {
