@@ -18,19 +18,19 @@ func RequireAuth(service *webauth.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := bearerToken(c.GetHeader("Authorization"))
 		if token == "" {
-			httpresp.Error(c, httpresp.ReqCode(c), apperr.New(apperr.Unauthorized, "未登录或登录已过期"))
+			httpresp.Error(c, apperr.New(apperr.Unauthorized, "未登录或登录已过期"))
 			c.Abort()
 			return
 		}
 		principal, err := service.Authenticate(token)
 		if err != nil {
-			httpresp.Error(c, httpresp.ReqCode(c), err)
+			httpresp.Error(c, err)
 			c.Abort()
 			return
 		}
 		c.Set(principalKey, principal)
 		if principal.User.MustChangePassword && !passwordChangeAllowed(c.FullPath()) {
-			httpresp.Error(c, httpresp.ReqCode(c), apperr.New(apperr.PasswordChangeRequired, "首次登录或密码被重置，请先修改密码"))
+			httpresp.Error(c, apperr.New(apperr.PasswordChangeRequired, "首次登录或密码被重置，请先修改密码"))
 			c.Abort()
 			return
 		}
@@ -51,7 +51,7 @@ func RequireAnyRole(roles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		principal := CurrentPrincipal(c)
 		if principal == nil {
-			httpresp.Error(c, httpresp.ReqCode(c), apperr.New(apperr.Unauthorized, "未登录或登录已过期"))
+			httpresp.Error(c, apperr.New(apperr.Unauthorized, "未登录或登录已过期"))
 			c.Abort()
 			return
 		}
@@ -61,7 +61,7 @@ func RequireAnyRole(roles ...string) gin.HandlerFunc {
 				return
 			}
 		}
-		httpresp.Error(c, httpresp.ReqCode(c), apperr.New(apperr.Forbidden, "无权限执行该操作"))
+		httpresp.Error(c, apperr.New(apperr.Forbidden, "无权限执行该操作"))
 		c.Abort()
 	}
 }

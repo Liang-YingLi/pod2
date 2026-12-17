@@ -10,6 +10,7 @@ import (
 
 	"pod2/global"
 	"pod2/internal/biz/taskfsm"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -18,17 +19,20 @@ func (svc *Handler) LeaveRepairArea(c *gin.Context) {
 	var leaveRepairAreaDTO dto.LeaveRepairAreaDTO
 	if err := c.ShouldBindJSON(&leaveRepairAreaDTO); err != nil {
 		log.Logger.Errorf("Failed to parse the request parameters of leaveRepairAreaDTO: %v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
 	// 只会是上层有料，下层没料
 	if !(leaveRepairAreaDTO.ReadProductStatus.UpperFloor == "2" && leaveRepairAreaDTO.ReadProductStatus.LowerFloor == "2") {
+		httpresp.Success(c, nil)
 		return
 	}
 
 	roller, err := svc.rollerRepo.GetRollerByRollerID(leaveRepairAreaDTO.DeviceID)
 	if err != nil {
 		log.Logger.Errorf("GetRollerIPByRollerID err: %v", err)
+		httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -37,6 +41,7 @@ func (svc *Handler) LeaveRepairArea(c *gin.Context) {
 	agvTask, _ := svc.agvTaskRepo.GetAgvTaskByAgvCodeAndTaskStatus(roller.BindAgvID, global.AgvArrivedInRepair)
 	if agvTask.TaskStatus == "" { // 找不到agvTask就证明没到RepairingArea，不执行下面逻辑
 		log.Logger.Infof("a----------")
+		httpresp.Success(c, nil)
 		return
 	}
 	log.Logger.Infof("Find the task ticket number leaving the maintenance area. \n  MainTaskID = %v, \n AgvTaskID = %v", agvTask.MainTaskID, agvTask.AgvTaskID)
@@ -45,6 +50,7 @@ func (svc *Handler) LeaveRepairArea(c *gin.Context) {
 	err = svc.repair.AreaWithAgvUpdata(agvTask, taskfsm.EvLeaveRepair, nil)
 	if err != nil {
 		log.Logger.Errorf("Failed to update the AGV task status (AgvMoving) via snCodeScan. Error: %v", err)
+		httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -60,14 +66,11 @@ func (svc *Handler) LeaveRepairArea(c *gin.Context) {
 		status, message := svc.rcs.RecoverTask(agvTask.AgvTaskID)
 		if !status {
 			log.Logger.Errorf("In repair area, send RCS for leave err: %v \n", message)
+			httpresp.Failure(c, http.StatusInternalServerError, message)
 			return
 		}
 		log.Logger.Infof("/LeaveRepairArea api execution completed")
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": leaveRepairAreaDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-	})
+	httpresp.Success(c, nil)
 }

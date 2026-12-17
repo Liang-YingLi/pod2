@@ -2,14 +2,12 @@ package middleware
 
 import (
 	"bytes"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 
-	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -25,15 +23,6 @@ func ToMcsRequestLog() gin.HandlerFunc {
 			requestParam, err := io.ReadAll(c.Request.Body)
 			if err != nil {
 				log.WebLogger.Errorf("io.ReadAll(c.Request.Body) err: %v \n", err)
-			}
-
-			if strings.HasPrefix(c.Request.URL.Path, "/api/v1/webUI/") {
-				var meta struct {
-					ReqCode string `json:"reqCode"`
-				}
-				if err := json.Unmarshal(requestParam, &meta); err == nil {
-					httpresp.SetReqCode(c, meta.ReqCode)
-				}
 			}
 
 			// 除了心跳和含密码的接口，其他都记录

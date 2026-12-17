@@ -44,9 +44,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -95,9 +92,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -144,9 +138,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -211,9 +202,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -267,9 +255,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -323,9 +308,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -373,9 +355,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -422,9 +401,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -479,9 +455,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -532,9 +505,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -582,9 +552,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -643,9 +610,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -695,9 +659,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -748,9 +709,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -791,9 +749,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -835,9 +790,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -879,9 +831,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -923,9 +872,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -967,9 +913,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1010,9 +953,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1054,9 +994,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1098,9 +1035,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1141,9 +1075,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1185,9 +1116,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1228,9 +1156,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1272,9 +1197,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1316,9 +1238,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1360,9 +1279,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1404,9 +1320,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1447,9 +1360,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },
@@ -1491,9 +1401,6 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "reqCode": {
-                      "type": "string"
-                    },
                     "code": {
                       "type": "string"
                     },

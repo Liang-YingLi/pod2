@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -14,6 +15,7 @@ func (svc *Handler) MaterialTypeSelection(c *gin.Context) {
 	var materialTypeSelectionDTO dto.MaterialTypeSelectionDTO
 	if err := c.ShouldBindJSON(&materialTypeSelectionDTO); err != nil {
 		log.Logger.Errorf("Parameter error of DeviceOffline.：%v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 	lifter, _ := svc.lifterRepo.GetLifterByLifterID(materialTypeSelectionDTO.DeviceID)
@@ -25,19 +27,10 @@ func (svc *Handler) MaterialTypeSelection(c *gin.Context) {
 		}
 		if err := svc.portRepo.UpdatePortTODB(port); err != nil {
 			log.Logger.Errorf("Failed to update the material type in the Port table: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"reqCode": materialTypeSelectionDTO.ReqCode,
-				"code":    "-1",
-				"message": "Error:" + err.Error(),
-			})
+			httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": materialTypeSelectionDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-		"data":    "",
-	})
+	httpresp.Success(c, nil)
 }

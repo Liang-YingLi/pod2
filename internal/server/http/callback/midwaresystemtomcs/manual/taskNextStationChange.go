@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"pod2/global"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -15,22 +16,14 @@ func (svc *Handler) TaskNextStationChange(c *gin.Context) {
 	var taskNextStationChangeDTO dto.TaskNextStationChangeDTO
 	if err := c.ShouldBindJSON(&taskNextStationChangeDTO); err != nil {
 		log.Logger.Errorf("%vThe received request parameters are incorrect:%v", c.Request.URL.Path, err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": taskNextStationChangeDTO.ReqCode,
-			"code":    "-1",
-			"message": "Error:" + err.Error(),
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
 	// 这种情况回复成功就行，仅仅只是判断mcs与pi是否有无断线而已
 	// 至于让roller上的物料类型更新为None，所有状态改变那支api中已经有这功能了，就不重复实现了
 	if taskNextStationChangeDTO.NextStationType == "0" {
-		c.JSON(http.StatusOK, gin.H{
-			"code":    "0",
-			"message": "success",
-			"reqCode": taskNextStationChangeDTO.ReqCode,
-		})
+		httpresp.Success(c, nil)
 		return
 	}
 
@@ -72,9 +65,5 @@ func (svc *Handler) TaskNextStationChange(c *gin.Context) {
 
 	_ = svc.rollerRepo.UpdateRollerTODB(roller)
 
-	c.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "success",
-		"reqCode": taskNextStationChangeDTO.ReqCode,
-	})
+	httpresp.Success(c, nil)
 }

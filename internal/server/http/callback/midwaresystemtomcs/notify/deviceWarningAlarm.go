@@ -11,6 +11,7 @@ import (
 
 	"pod2/internal/biz/repo"
 	"pod2/internal/model/basemodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 
 	"github.com/gin-gonic/gin"
@@ -20,11 +21,7 @@ func (svc *Handler) DeviceWarningAlarm(c *gin.Context) {
 	var deviceWarningAlarmDTO dto.DeviceWarningAlarmDTO
 	if err := c.ShouldBindJSON(&deviceWarningAlarmDTO); err != nil {
 		log.Logger.Errorf("Failed to parse the request parameters : %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": deviceWarningAlarmDTO.ReqCode,
-			"code":    "-1",
-			"message": "失败:" + err.Error(),
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -37,6 +34,7 @@ func (svc *Handler) DeviceWarningAlarm(c *gin.Context) {
 	var deviceWarningAlarm basemodel.DeviceWarningAlarm
 	if err = json.Unmarshal(param, &deviceWarningAlarm); err != nil {
 		log.Logger.Errorf("json.Unmarshal(param, &deviceWarningAlarm) Error : %v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -59,6 +57,7 @@ func (svc *Handler) DeviceWarningAlarm(c *gin.Context) {
 		deviceWarningAlarm.ReadAlarmCode4 == "0000000000000000" &&
 		deviceWarningAlarm.ReadAlarmCode5 == "0000000000000000" {
 		log.Logger.Errorf("device have not WarningAlarm")
+		httpresp.Success(c, nil)
 		return
 	}
 
@@ -384,19 +383,11 @@ func (svc *Handler) DeviceWarningAlarm(c *gin.Context) {
 		svc.updateLifterStatus(deviceWarningAlarm.DeviceID, deviceWarningAlarm)
 	default:
 		log.Logger.Errorf("Unknown device type: %v", deviceWarningAlarm.DeviceType)
-		c.JSON(http.StatusBadRequest, gin.H{
-			"reqCode": deviceWarningAlarmDTO.ReqCode,
-			"code":    "-1",
-			"message": "未知设备类型",
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "未知设备类型")
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": deviceWarningAlarmDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-	})
+	httpresp.Success(c, nil)
 }
 
 func (svc *Handler) updateRollerStatus(deviceID string, alarm basemodel.DeviceWarningAlarm) {

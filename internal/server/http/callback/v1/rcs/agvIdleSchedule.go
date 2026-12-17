@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -14,17 +15,14 @@ func (svc *Handler) AgvIdleSchedule(context *gin.Context) {
 	var params dto.AgvCallbackParams
 	if err := context.BindJSON(&params); err != nil {
 		log.Logger.Errorf("RRCS request parameter parsing err: %v \n", err)
-		context.JSON(http.StatusBadRequest, gin.H{
-			"code":    "-1",
-			"message": "失败:" + err.Error(),
-			"reqCode": params.ReqCode,
-		})
+		httpresp.Failure(context, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
 	// 直接删掉了，反正这张表，成功的也不需要存储。打完成的标记，还得考虑删除
 	if err := svc.agvIdleScheduleTaskRepo.DeleteByAgvTaskID(params.TaskCode); err != nil {
 		log.Logger.Errorf("AgvIdleScheduleTask.DeleteByAgvTaskID err: %v \n", err)
+		httpresp.Failure(context, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -38,10 +36,5 @@ func (svc *Handler) AgvIdleSchedule(context *gin.Context) {
 		log.Logger.Errorf("Agv.UpdateAgvStatus err: %v. \nparams: %+v", err, params)
 	}
 
-	context.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "success",
-		"reqCode": params.ReqCode,
-		"data":    "响应成功",
-	})
+	httpresp.Success(context, nil)
 }

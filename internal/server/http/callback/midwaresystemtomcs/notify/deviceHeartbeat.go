@@ -12,6 +12,7 @@ import (
 	"pod2/global"
 	"pod2/internal/biz/taskhandler"
 	"pod2/internal/model/basemodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -20,6 +21,7 @@ func (svc *Handler) DeviceHeartbeat(c *gin.Context) {
 	var deviceHeartbeatDTO dto.DeviceHeartbeatDTO
 	if err := c.ShouldBindJSON(&deviceHeartbeatDTO); err != nil {
 		log.Logger.Errorf("Parameter error for DeviceOffline:%v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -35,6 +37,7 @@ func (svc *Handler) DeviceHeartbeat(c *gin.Context) {
 
 		if len(deviceHeartbeatDTO.DeviceType) != 2 || len(deviceHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("The length of the device ID value and the device type value needs to be 2.err：%+v", deviceHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -51,6 +54,7 @@ func (svc *Handler) DeviceHeartbeat(c *gin.Context) {
 
 		if len(deviceHeartbeatDTO.DeviceType) != 2 || len(deviceHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("The length of the device ID value and the device type value needs to be 2，err：%+v", deviceHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -67,6 +71,7 @@ func (svc *Handler) DeviceHeartbeat(c *gin.Context) {
 
 		if len(deviceHeartbeatDTO.DeviceType) != 2 || len(deviceHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("Failed to update the heartbeat of the lifter.err：%+v", deviceHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -74,12 +79,7 @@ func (svc *Handler) DeviceHeartbeat(c *gin.Context) {
 		taskhandler.DeviceHeartbeatMap.Store(deviceTypeAndName, time.Now())
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": deviceHeartbeatDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-		"data": map[string]string{
-			"readAliveCount": deviceHeartbeatDTO.ReadAliveCount,
-		},
+	httpresp.Success(c, map[string]string{
+		"readAliveCount": deviceHeartbeatDTO.ReadAliveCount,
 	})
 }

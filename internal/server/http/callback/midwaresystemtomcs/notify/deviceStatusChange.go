@@ -13,6 +13,7 @@ import (
 
 	"pod2/global"
 	"pod2/internal/model/basemodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -393,12 +394,7 @@ func (svc *Handler) DeviceStatusChange(c *gin.Context) {
 	var deviceStatusChangeDTO dto.DeviceStatusChangeDTO
 	if err := c.ShouldBindJSON(&deviceStatusChangeDTO); err != nil {
 		log.Logger.Errorf("Failed to parse the request parameters. %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": deviceStatusChangeDTO.ReqCode,
-			"code":    "-1",
-			"message": "失败:" + err.Error(),
-		})
-		log.Logger.Errorf("Failed to parse the request parameters. %v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -439,6 +435,7 @@ func (svc *Handler) DeviceStatusChange(c *gin.Context) {
 			if err != nil {
 				// 处理查询失败的错误
 				log.Logger.Errorf("Query failed.: %v", err)
+				httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 				return
 			}
 			for _, alarm := range alarms {
@@ -526,6 +523,7 @@ func (svc *Handler) DeviceStatusChange(c *gin.Context) {
 			if err != nil {
 				// 处理查询失败的错误
 				log.Logger.Errorf("Query failed: %v", err)
+				httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 				return
 			}
 			for _, alarm := range alarms {
@@ -583,7 +581,8 @@ func (svc *Handler) DeviceStatusChange(c *gin.Context) {
 			alarms, errAlarm := svc.deviceWarningAlarmRepo.GetAllByDeviceTypeAndID("03", lifterStatus.DeviceID)
 			if errAlarm != nil {
 				// 处理查询失败的错误
-				log.Logger.Errorf("Query failed: %v", err)
+				log.Logger.Errorf("Query failed: %v", errAlarm)
+				httpresp.Failure(c, http.StatusInternalServerError, errAlarm.Error())
 				return
 			}
 			for _, alarm := range alarms {
@@ -615,11 +614,7 @@ func (svc *Handler) DeviceStatusChange(c *gin.Context) {
 
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": deviceStatusChangeDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-	})
+	httpresp.Success(c, nil)
 }
 
 // Function to find the differing bits between two binary strings

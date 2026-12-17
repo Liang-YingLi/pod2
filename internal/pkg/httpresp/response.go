@@ -14,23 +14,30 @@ import (
 )
 
 type Response struct {
-	ReqCode string `json:"reqCode"`
 	Code    string `json:"code"`
 	Reason  string `json:"reason,omitempty"`
 	Message string `json:"message"`
-	Data    any    `json:"data"`
+	Data    any    `json:"data,omitempty"`
 }
 
-func Success(c *gin.Context, reqCode string, data any) {
+// Success writes a successful response for WebUI and callback APIs.
+func Success(c *gin.Context, data any) {
 	c.JSON(http.StatusOK, Response{
-		ReqCode: reqCode,
 		Code:    "0",
 		Message: "success",
 		Data:    data,
 	})
 }
 
-func Error(c *gin.Context, reqCode string, err error) {
+// Failure writes a callback-style failed response.
+func Failure(c *gin.Context, httpStatus int, message string) {
+	c.JSON(httpStatus, Response{
+		Code:    "-1",
+		Message: message,
+	})
+}
+
+func Error(c *gin.Context, err error) {
 	var appErr *apperr.Error
 	if !errors.As(err, &appErr) {
 		appErr = apperr.Internal(err)
@@ -38,37 +45,17 @@ func Error(c *gin.Context, reqCode string, err error) {
 
 	if appErr.Cause != nil {
 		log.WebLogger.WithFields(logrus.Fields{
-			"code":    appErr.Code,
-			"reason":  appErr.Reason,
-			"reqCode": reqCode,
-			"path":    c.FullPath(),
+			"code":   appErr.Code,
+			"reason": appErr.Reason,
+			"path":   c.FullPath(),
 		}).Error(appErr.Cause)
 	}
 
 	c.JSON(appErr.HTTPStatus, Response{
-		ReqCode: reqCode,
 		Code:    strconv.Itoa(appErr.Code),
 		Reason:  appErr.Reason,
 		Message: appErr.Message,
-		Data:    nil,
 	})
-}
-
-const reqCodeKey = "httpresp.reqCode"
-
-func SetReqCode(c *gin.Context, reqCode string) {
-	if reqCode != "" {
-		c.Set(reqCodeKey, reqCode)
-	}
-}
-
-func ReqCode(c *gin.Context) string {
-	if value, ok := c.Get(reqCodeKey); ok {
-		if reqCode, ok := value.(string); ok {
-			return reqCode
-		}
-	}
-	return c.Query("reqCode")
 }
 
 // Handle wraps a WebUI handler and writes the shared response envelope.
@@ -76,9 +63,9 @@ func Handle[T any](handler func(c *gin.Context) (T, error)) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		data, err := handler(c)
 		if err != nil {
-			Error(c, ReqCode(c), err)
+			Error(c, err)
 			return
 		}
-		Success(c, ReqCode(c), data)
+		Success(c, data)
 	}
 }

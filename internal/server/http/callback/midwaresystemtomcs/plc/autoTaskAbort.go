@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -15,11 +16,7 @@ func (svc *Handler) AutoTaskAbort(c *gin.Context) {
 	var autoTaskAbortDTO dto.AutoTaskAbortDTO
 	if err := c.ShouldBindJSON(&autoTaskAbortDTO); err != nil {
 		log.Logger.Errorf("%vAn error occurred while receiving the request parameters:%v", c.Request.URL.Path, err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": autoTaskAbortDTO.ReqCode,
-			"code":    "-1",
-			"message": "Error:" + err.Error(),
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -28,12 +25,9 @@ func (svc *Handler) AutoTaskAbort(c *gin.Context) {
 	mainTask.TaskCancelStatus = autoTaskAbort
 	if err := svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
 		log.Logger.Errorf("UpdateMainTaskTODB Error : %v", err)
+		httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "success",
-		"reqCode": autoTaskAbortDTO.ReqCode,
-	})
+	httpresp.Success(c, nil)
 }

@@ -12,6 +12,7 @@ import (
 	"pod2/internal/model/basemodel"
 	"pod2/internal/model/commonmodel"
 	"pod2/internal/model/taskmodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 
 	"github.com/gin-gonic/gin"
@@ -22,11 +23,7 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 	var deviceTaskCallbackDTO dto.DeviceTaskCallbackDTO
 	if err := c.ShouldBindJSON(&deviceTaskCallbackDTO); err != nil {
 		log.Logger.Errorf("Failed to parse the request parameters: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": deviceTaskCallbackDTO.ReqCode,
-			"code":    "-1",
-			"message": "失败:" + err.Error(),
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -55,10 +52,12 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 			// 判断上下料完，roller上是否有料
 			if rollerTaskInfo.LoadType == "1" { // 如果roller是下料，那要有产品
 				if rollerTaskInfo.ProductStatus != "1" {
+					httpresp.Success(c, nil)
 					return
 				}
 			} else if rollerTaskInfo.LoadType == "2" { // 如果roller是上料，那不能有产品
 				if rollerTaskInfo.ProductStatus != "2" {
+					httpresp.Success(c, nil)
 					return
 				}
 			}
@@ -96,12 +95,7 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 			}
 		}
 
-		c.JSON(http.StatusOK, gin.H{
-			"reqCode": deviceTaskCallbackDTO.ReqCode,
-			"code":    "0",
-			"message": "success",
-			"data":    dto.ResponseData{TaskStatus: rollerTaskInfo.TaskStatus},
-		})
+		httpresp.Success(c, dto.ResponseData{TaskStatus: rollerTaskInfo.TaskStatus})
 	case "02": // buffer
 		param, err := json.Marshal(deviceTaskCallbackDTO.Param)
 		if err != nil {
@@ -150,12 +144,7 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 			}
 		}
 
-		c.JSON(http.StatusOK, gin.H{
-			"code":    "0",
-			"message": "success",
-			"reqCode": deviceTaskCallbackDTO.ReqCode,
-			"data":    dto.ResponseData{TaskStatus: bufferTaskInfo.TaskStatus},
-		})
+		httpresp.Success(c, dto.ResponseData{TaskStatus: bufferTaskInfo.TaskStatus})
 	case "03": // lifter
 		info, err := json.Marshal(deviceTaskCallbackDTO.Param)
 		if err != nil {
@@ -195,12 +184,9 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 			}
 		}
 
-		c.JSON(http.StatusOK, gin.H{
-			"code":    "0",
-			"message": "success",
-			"reqCode": deviceTaskCallbackDTO.ReqCode,
-			"data":    dto.ResponseData{TaskStatus: lifterTaskInfo.TaskStatus},
-		})
+		httpresp.Success(c, dto.ResponseData{TaskStatus: lifterTaskInfo.TaskStatus})
+	default:
+		httpresp.Failure(c, http.StatusBadRequest, "未知设备类型")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"pod2/global"
 	"pod2/internal/model/basemodel"
 	"pod2/internal/model/commonmodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -22,11 +23,7 @@ func (svc *Handler) DeviceCallRequest(c *gin.Context) {
 	var deviceCallRequestDTO dto.DeviceCallRequestDTO
 	if err := c.ShouldBindJSON(&deviceCallRequestDTO); err != nil {
 		log.Logger.Errorf("%vThe received request parameters are incorrect.%v", c.Request.URL.Path, err)
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"reqCode": deviceCallRequestDTO.ReqCode,
-			"code":    "-1",
-			"message": "Error:" + err.Error(),
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -47,11 +44,7 @@ func (svc *Handler) DeviceCallRequest(c *gin.Context) {
 			portObj, daoErr := svc.portRepo.GetPortByPortID(call.PortID)
 			if daoErr != nil {
 				log.Logger.Errorf("Failed to query the Port table according to the PortID. %v", daoErr)
-				c.JSON(http.StatusInternalServerError, gin.H{
-					"reqCode": deviceCallRequestDTO.ReqCode,
-					"code":    "-1",
-					"message": "Error:" + err.Error(),
-				})
+				httpresp.Failure(c, http.StatusInternalServerError, daoErr.Error())
 				return
 			}
 
@@ -86,11 +79,7 @@ func (svc *Handler) DeviceCallRequest(c *gin.Context) {
 
 			if err := svc.portRepo.UpdatePortTODB(portObj); err != nil {
 				log.Logger.Errorf("Failed to update the status conditions for task generation in the Port table. %v", err)
-				c.JSON(http.StatusInternalServerError, gin.H{
-					"reqCode": deviceCallRequestDTO.ReqCode,
-					"code":    "-1",
-					"message": "Error:" + err.Error(),
-				})
+				httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 				return
 			}
 
@@ -120,11 +109,7 @@ func (svc *Handler) DeviceCallRequest(c *gin.Context) {
 		// 参数校验 ???
 		if lifterCall.CallFloor != "1" && lifterCall.CallFloor != "2" && lifterCall.LoadType != "1" && lifterCall.LoadType != "2" {
 			log.Logger.Errorf("lifterCall.CallFloor  Error : %v", lifterCall.CallFloor)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"code":    "-1",
-				"message": "Parameter Error: callFloor != '1' and '2'",
-				"reqCode": deviceCallRequestDTO.ReqCode,
-			})
+			httpresp.Failure(c, http.StatusBadRequest, "参数错误: callFloor 只能为 1 或 2")
 			return
 		}
 
@@ -217,20 +202,12 @@ func (svc *Handler) DeviceCallRequest(c *gin.Context) {
 
 		if err := svc.portRepo.UpdatePortTODB(portObj); err != nil {
 			log.Logger.Errorf("Failed to update the status conditions for task generation in the Port table.  %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"reqCode": deviceCallRequestDTO.ReqCode,
-				"code":    "-1",
-				"message": "Error:" + err.Error(),
-			})
+			httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 			return
 		}
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "成功!",
-		"reqCode": deviceCallRequestDTO.ReqCode,
-	})
+	httpresp.Success(c, nil)
 }
 
 func (svc *Handler) handleTaskUpdate(portObj basemodel.Port) error {

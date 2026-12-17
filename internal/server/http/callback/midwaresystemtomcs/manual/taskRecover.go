@@ -12,6 +12,7 @@ import (
 
 	"pod2/global"
 	"pod2/internal/biz/taskfsm"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -30,11 +31,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 	var taskRecoverDTO dto.TaskRecoverDTO
 	if err := c.ShouldBindJSON(&taskRecoverDTO); err != nil {
 		log.Logger.Errorf("Parameter parsing error. err:%s\n", err.Error())
-		c.JSON(http.StatusOK, gin.H{
-			"code":    "-1",
-			"message": "参数解析错误:" + err.Error(),
-			"reqCode": taskRecoverDTO.ReqCode,
-		})
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -42,6 +39,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 	mainTaskList, err := svc.mainTaskRepo.GetByRollerID(taskRecoverDTO.DeviceID)
 	if err != nil {
 		log.Logger.Errorf("mainTask GetByRollerID err: %v, mainTaskList = %+v", err, mainTaskList)
+		httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 		return
 	}
 
@@ -145,6 +143,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 					tcsTask.UpdateTime = time.Now()
 					if res, fireErr := svc.taskFSM.FireTcs(context.Background(), tcsTask.TcsTaskID, taskfsm.EvCancelled, nil); fireErr != nil {
 						log.Logger.Errorf(fireErr.Error())
+						httpresp.Failure(c, http.StatusInternalServerError, fireErr.Error())
 						return
 					} else if !res.Applied {
 						log.Logger.Warnf("tcs task cancellation ignored: %+v", res)
@@ -161,6 +160,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 					rollerTask.UpdateTime = time.Now()
 					if res, fireErr := svc.taskFSM.FireRoller(context.Background(), rollerTask.RollerTaskID, taskfsm.EvCancelled, nil); fireErr != nil {
 						log.Logger.Errorf(fireErr.Error())
+						httpresp.Failure(c, http.StatusInternalServerError, fireErr.Error())
 						return
 					} else if !res.Applied {
 						log.Logger.Warnf("roller task cancellation ignored: %+v", res)
@@ -185,6 +185,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 					err = svc.repair.AreaWithAgvUpdata(agvTask, taskfsm.EvCancelled, nil)
 					if err != nil {
 						log.Logger.Errorf(err.Error())
+						httpresp.Failure(c, http.StatusInternalServerError, err.Error())
 						return
 					}
 				}
@@ -193,6 +194,7 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 			//释放锁agv和Port的锁
 			if ok := svc.taskHandler.ReleaseLock(mainTask); !ok {
 				log.Logger.Errorf("releaseLock err")
+				httpresp.Failure(c, http.StatusInternalServerError, "释放锁失败")
 				return
 			}
 
@@ -208,9 +210,5 @@ func (svc *Handler) TaskRecover(c *gin.Context) {
 		log.Logger.Infof("now, there is no timeout task. rollerID = %v", taskRecoverDTO.DeviceID)
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "success",
-		"reqCode": taskRecoverDTO.ReqCode,
-	})
+	httpresp.Success(c, nil)
 }

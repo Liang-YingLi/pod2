@@ -12,6 +12,7 @@ import (
 	"pod2/global"
 	"pod2/internal/biz/taskhandler"
 	"pod2/internal/model/basemodel"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -20,6 +21,7 @@ func (svc *Handler) MidwareHeartbeat(c *gin.Context) {
 	var midwareHeartbeatDTO dto.MidwareHeartbeatDTO
 	if err := c.ShouldBindJSON(&midwareHeartbeatDTO); err != nil {
 		log.Logger.Errorf("Failed to parse the request parameters of MidwareHeartbeat: %v", err)
+		httpresp.Failure(c, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		return
 	}
 
@@ -35,6 +37,7 @@ func (svc *Handler) MidwareHeartbeat(c *gin.Context) {
 		// 更新心跳时间
 		if len(midwareHeartbeatDTO.DeviceType) != 2 || len(midwareHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("The length of the device ID value and the device type value needs to be 2，err：%+v", midwareHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -50,6 +53,7 @@ func (svc *Handler) MidwareHeartbeat(c *gin.Context) {
 
 		if len(midwareHeartbeatDTO.DeviceType) != 2 || len(midwareHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("The length of both the device ID value and the device type value is required to be 2，err：%+v", midwareHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -66,6 +70,7 @@ func (svc *Handler) MidwareHeartbeat(c *gin.Context) {
 
 		if len(midwareHeartbeatDTO.DeviceType) != 2 || len(midwareHeartbeatDTO.DeviceID) != 2 {
 			log.Logger.Errorf("The length of the device ID value and the device type value must be 2，err：%+v", midwareHeartbeatDTO)
+			httpresp.Failure(c, http.StatusBadRequest, "设备类型或设备编号长度错误")
 			return
 		}
 
@@ -74,9 +79,5 @@ func (svc *Handler) MidwareHeartbeat(c *gin.Context) {
 		taskhandler.MidwareHeartbeatMap.Store(deviceTypeAndName, time.Now())
 	}
 
-	c.JSON(http.StatusOK, gin.H{
-		"reqCode": midwareHeartbeatDTO.ReqCode,
-		"code":    "0",
-		"message": "success",
-	})
+	httpresp.Success(c, nil)
 }

@@ -11,6 +11,7 @@ import (
 
 	"pod2/global"
 	"pod2/internal/biz/taskfsm"
+	"pod2/internal/pkg/httpresp"
 	"pod2/log"
 )
 
@@ -21,11 +22,7 @@ import (
 func (svc *Handler) AgvCallback(context *gin.Context) {
 	var params dto.AgvCallbackParams
 	if err := context.BindJSON(&params); err != nil {
-		context.JSON(http.StatusBadRequest, gin.H{
-			"code":    "-1",
-			"message": "失败:" + err.Error(),
-			"reqCode": params.ReqCode,
-		})
+		httpresp.Failure(context, http.StatusBadRequest, "参数解析错误: "+err.Error())
 		log.Logger.Errorf("RCS request failed: %v \n", err.Error())
 		return
 	}
@@ -131,11 +128,6 @@ func (svc *Handler) AgvCallback(context *gin.Context) {
 	}
 
 	// 告诉RCS成功收到
-	context.JSON(http.StatusOK, gin.H{
-		"code":    "0",
-		"message": "success",
-		"reqCode": params.ReqCode,
-		"data":    "响应成功",
-	})
+	httpresp.Success(context, nil)
 
 }

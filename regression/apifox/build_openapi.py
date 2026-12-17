@@ -10,7 +10,6 @@ OUT = Path(__file__).resolve().parent / "openapi.json"
 GENERIC_RESPONSE_SCHEMA = {
     "type": "object",
     "properties": {
-        "reqCode": {"type": "string"},
         "code": {"type": "string"},
         "message": {"type": "string"},
         "data": {},
@@ -143,7 +142,6 @@ def build():
                             "schema": {
                                 "type": "object",
                                 "properties": {
-                                    "reqCode": {"type": "string"},
                                     "code": {"type": "string"},
                                     "message": {"type": "string"},
                                     "data": {},
