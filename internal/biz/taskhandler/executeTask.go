@@ -72,25 +72,23 @@ func (svc *Service) Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBo
 	})
 	if err != nil {
 		log.Logger.Errorf("Failed to persist generated subtasks: %v", err)
-		return false, vo.GenTaskErrInfo{ErrInfo: formatSubtaskPersistError(err)}
+		var persistErr *repo.SubtaskPersistError
+		if !errors.As(err, &persistErr) {
+			return false, vo.GenTaskErrInfo{ErrInfo: err}
+		}
+		var errInfo error
+		switch persistErr.Stage {
+		case repo.SubtaskStageAgv:
+			errInfo = fmt.Errorf("persist agv_task %s: %w", persistErr.TaskID, persistErr.Err)
+		case repo.SubtaskStageRoller:
+			errInfo = fmt.Errorf("persist roller_task %s: %w", persistErr.TaskID, persistErr.Err)
+		case repo.SubtaskStageTcs:
+			errInfo = fmt.Errorf("persist tcs_task %s: %w", persistErr.TaskID, persistErr.Err)
+		default:
+			errInfo = persistErr.Err
+		}
+		return false, vo.GenTaskErrInfo{ErrInfo: errInfo}
 	}
 
 	return true, genTaskErrInfo
-}
-
-func formatSubtaskPersistError(err error) error {
-	var persistErr *repo.SubtaskPersistError
-	if !errors.As(err, &persistErr) {
-		return err
-	}
-	switch persistErr.Stage {
-	case repo.SubtaskStageAgv:
-		return fmt.Errorf("persist agv_task %s: %w", persistErr.TaskID, persistErr.Err)
-	case repo.SubtaskStageRoller:
-		return fmt.Errorf("persist roller_task %s: %w", persistErr.TaskID, persistErr.Err)
-	case repo.SubtaskStageTcs:
-		return fmt.Errorf("persist tcs_task %s: %w", persistErr.TaskID, persistErr.Err)
-	default:
-		return persistErr.Err
-	}
 }

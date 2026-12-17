@@ -25,7 +25,13 @@ func main() {
 	}
 	defer cleanup()
 
-	bootstrapAuthAdmin(app.Auth)
+	created, err := app.Auth.EnsureInitialAdmin()
+	if err != nil {
+		podlog.Logger.Fatalf("创建初始管理员账号失败: %v", err)
+	}
+	if created {
+		podlog.Logger.Infof("已创建初始管理员账号 %s，首次登录后必须修改密码", webauth.InitialAdminUsername)
+	}
 
 	app.BountyPool.ClearBountyPool()
 
@@ -38,16 +44,6 @@ func main() {
 	go runCron(app)
 
 	httpapi.InitRouter(app.Router) // 初始化路由
-}
-
-func bootstrapAuthAdmin(service *webauth.Service) {
-	created, err := service.EnsureInitialAdmin()
-	if err != nil {
-		podlog.Logger.Fatalf("创建初始管理员账号失败: %v", err)
-	}
-	if created {
-		podlog.Logger.Infof("已创建初始管理员账号 %s，首次登录后必须修改密码", webauth.InitialAdminUsername)
-	}
 }
 
 // runCron 定时任务

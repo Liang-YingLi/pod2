@@ -200,8 +200,8 @@ func buildAgvMachine() *Machine {
 	return m
 }
 
-func buildDeviceMachine(entity string) *Machine {
-	m := newMachine(entity, entity+"_task", entity+"_task_id", statusField(entity), taskstatus.DeviceTaskStatus4Ready, deviceStates)
+func buildDeviceMachine(entity, statusField string) *Machine {
+	m := newMachine(entity, entity+"_task", entity+"_task_id", statusField, taskstatus.DeviceTaskStatus4Ready, deviceStates)
 	m.add(EvDockingStarted, taskstatus.Docking, taskstatus.DeviceTaskStatus4Ready)
 	// Device callbacks are not guarded by the current lifecycle status: a late
 	// duplicate callback after Finished/Failed still sets DockingCompleted.
@@ -212,18 +212,11 @@ func buildDeviceMachine(entity string) *Machine {
 	return m
 }
 
-func statusField(entity string) string {
-	if entity == "tcs" {
-		return "port_task_status"
-	}
-	return "roller_task_status"
-}
-
 var (
 	mainMachine   = buildMainMachine()
 	agvMachine    = buildAgvMachine()
-	rollerMachine = buildDeviceMachine("roller")
-	tcsMachine    = buildDeviceMachine("tcs")
+	rollerMachine = buildDeviceMachine("roller", "roller_task_status")
+	tcsMachine    = buildDeviceMachine("tcs", "port_task_status")
 )
 
 func MainMachine() *Machine {
@@ -280,12 +273,6 @@ func IsIgnoredNoop(event Event, from string) bool {
 func (r Result) ApplyMain(task *taskmodel.MainTask) {
 	if r.Applied {
 		task.Status = r.To
-	}
-}
-
-func (r Result) ApplyAgv(task *taskmodel.AgvTask) {
-	if r.Applied {
-		task.TaskStatus = r.To
 	}
 }
 

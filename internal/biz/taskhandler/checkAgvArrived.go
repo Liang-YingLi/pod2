@@ -146,8 +146,8 @@ func (svc *Service) regenMidwareTask(mainTask taskmodel.MainTask) bool {
 
 		if len(dispatchedFloors) == 0 { //Worker没有可以上料的floor
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			if err := svc.fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
-				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
+			if !svc.fireMainEvent(&mainTask, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}) {
+				log.Logger.Errorf("update mainTask.Status = 21 fail")
 			}
 
 			return false
@@ -163,8 +163,8 @@ func (svc *Service) regenMidwareTask(mainTask taskmodel.MainTask) bool {
 
 		if len(dispatchedFloors) == 0 { //说明当前Worker没有空位、或者料口没有叫料需求
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			if err := svc.fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
-				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
+			if !svc.fireMainEvent(&mainTask, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}) {
+				log.Logger.Errorf("update mainTask.Status = 21 fail")
 			}
 
 			return false
@@ -180,8 +180,8 @@ func (svc *Service) regenMidwareTask(mainTask taskmodel.MainTask) bool {
 		// 先派两层都是空的roller。假如原本下层有料，那人工修完切在线，会不知道下层料去哪里。并且下面相交，也只能交上层来处理ng料
 		if len(workerEmptyFloors) != 2 || len(dispatchedFloors) == 0 {
 			// 取消任务: mainTask.Status = 21后，会在另一个协程触发取消子任务的（agv、roller、tcs）
-			if err := svc.fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}); err != nil {
-				log.Logger.Errorf("update mainTask.Status = 21 fail: %v\n", err)
+			if !svc.fireMainEvent(&mainTask, taskfsm.EvDemandMismatch, map[string]interface{}{"floors": port.Floors}) {
+				log.Logger.Errorf("update mainTask.Status = 21 fail")
 			}
 
 			return false
@@ -382,8 +382,8 @@ func (svc *Service) deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskm
 	if tcsTask.DeviceType == global.Lifter {
 		lifter, _ := svc.lifterRepo.GetLifterByLifterID(tcsTask.DeviceID)
 		if lifter.UsableStatus != 1 { // 如果离线，就取消任务
-			if err := svc.fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDeviceOffline, nil); err != nil {
-				log.Logger.Errorf("update mainTask.Status = %v fail: %v \n", global.AgvArrivedButDeviceOffline, err)
+			if !svc.fireMainEvent(&mainTask, taskfsm.EvDeviceOffline, nil) {
+				log.Logger.Errorf("update mainTask.Status = %v fail", global.AgvArrivedButDeviceOffline)
 			}
 
 			return true
@@ -391,8 +391,8 @@ func (svc *Service) deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskm
 	} else if tcsTask.DeviceType == global.Buffer {
 		buffer, _ := svc.bufferRepo.GetBufferByBufferID(tcsTask.DeviceID)
 		if buffer.UsableStatus != 1 { // 如果离线，就取消任务
-			if err := svc.fireMainWithFields(mainTask.MainTaskID, taskfsm.EvDeviceOffline, nil); err != nil {
-				log.Logger.Errorf("update mainTask.Status = %v fail: %v\n", global.AgvArrivedButDeviceOffline, err)
+			if !svc.fireMainEvent(&mainTask, taskfsm.EvDeviceOffline, nil) {
+				log.Logger.Errorf("update mainTask.Status = %v fail", global.AgvArrivedButDeviceOffline)
 			}
 
 			return true
@@ -400,19 +400,6 @@ func (svc *Service) deviceOfflineCheck(tcsTask taskmodel.TcsTask, mainTask taskm
 	}
 
 	return false
-}
-
-// fireMainWithFields runs a main-task transition and returns an error when the
-// transition was rejected/conflicted, mirroring the old DAO-update call sites.
-func (svc *Service) fireMainWithFields(mainTaskID string, ev taskfsm.Event, fields map[string]interface{}) error {
-	res, err := svc.taskFSM.FireMain(context.Background(), mainTaskID, ev, fields)
-	if err != nil {
-		return err
-	}
-	if !res.Applied {
-		return fmt.Errorf("main task transition ignored: %+v", res)
-	}
-	return nil
 }
 
 func (svc *Service) deviceOfflineToOnline(tcsTask taskmodel.TcsTask, mainTask taskmodel.MainTask) (bool, error) {

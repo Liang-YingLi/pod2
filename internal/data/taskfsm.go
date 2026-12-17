@@ -82,7 +82,7 @@ func fire(tx *gorm.DB, m *taskfsm.Machine, id string, event taskfsm.Event, field
 	}
 
 	update := tx.Table(m.Table).
-		Where(statusWhere(m.IDField, m.StatusField), id, current).
+		Where(fmt.Sprintf("%s = ? AND %s = ?", m.IDField, m.StatusField), id, current).
 		Updates(updates)
 	if err := update.Error; err != nil {
 		return res, err
@@ -101,8 +101,4 @@ func fire(tx *gorm.DB, m *taskfsm.Machine, id string, event taskfsm.Event, field
 	}
 	res.Applied = true
 	return res, nil
-}
-
-func statusWhere(idField, statusField string) string {
-	return fmt.Sprintf("%s = ? AND %s = ?", idField, statusField)
 }
