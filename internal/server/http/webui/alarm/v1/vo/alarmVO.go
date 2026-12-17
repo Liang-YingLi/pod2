@@ -8,5 +8,6 @@ type AlarmVo struct {
 	AlarmType  string `json:"alarmType"`
 	AlarmInfo  string `json:"alarmInfo"`
 	Solution   string `json:"solution"`
+	Level      string `json:"level"`
 	CreateTime string `json:"createTime"`
 }

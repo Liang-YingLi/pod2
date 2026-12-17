@@ -2,10 +2,6 @@
 package auth
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"strings"
@@ -16,10 +12,10 @@ import (
 
 	"pod2/internal/model/basemodel"
 	"pod2/internal/pkg/apperr"
+	"pod2/utils"
 )
 
 const (
-	sessionTTL        = 8 * time.Hour
 	maxFailedAttempts = 5
 	lockDuration      = 15 * time.Minute
 	auditDetailLimit  = 500
@@ -34,12 +30,14 @@ var (
 )
 
 type Service struct {
-	repo Repository
+	repo      Repository
+	jwtSecret []byte
 }
 
 type Principal struct {
-	User    *basemodel.SysUser
-	Session *basemodel.SysSession
+	User      *basemodel.SysUser
+	JTI       string
+	ExpiresAt time.Time
 }
 
 type LoginResult struct {
@@ -57,7 +55,14 @@ type CreateUserInput struct {
 }
 
 func NewService(repo Repository) *Service {
-	return &Service{repo: repo}
+	secret := strings.TrimSpace(utils.JwtSecret)
+	if secret == "" {
+		panic("JWT secret is not configured: auth.jwtSecret")
+	}
+	if len(secret) < 32 {
+		panic("JWT secret must be at least 32 bytes")
+	}
+	return &Service{repo: repo, jwtSecret: []byte(secret)}
 }
 
 func (s *Service) Login(username, password, clientIP, userAgent string) (*LoginResult, error) {
@@ -118,14 +123,14 @@ func (s *Service) Login(username, password, clientIP, userAgent string) (*LoginR
 	if err := s.repo.UpdateUser(user.ID, fields); err != nil {
 		return nil, apperr.Internal(err)
 	}
-	token, tokenHash, err := generateToken()
+	token, jti, expiresAt, err := s.issueToken(user, now)
 	if err != nil {
 		return nil, apperr.Internal(err)
 	}
-	session := &basemodel.SysSession{
+	session := &SessionInfo{
+		JTI:        jti,
 		UserID:     user.ID,
-		TokenHash:  tokenHash,
-		ExpiresAt:  now.Add(sessionTTL),
+		ExpiresAt:  expiresAt,
 		ClientIP:   clientIP,
 		UserAgent:  truncateRunes(userAgent, 255),
 		CreateTime: now,
@@ -133,16 +138,13 @@ func (s *Service) Login(username, password, clientIP, userAgent string) (*LoginR
 	if err := s.repo.CreateSession(session); err != nil {
 		return nil, apperr.Internal(err)
 	}
-	if err := s.repo.DeleteExpiredSessions(now); err != nil {
-		s.audit(user.ID, user.Username, "session_cleanup_failed", user.Username, err.Error(), clientIP)
-	}
 	s.audit(user.ID, user.Username, "login_success", user.Username, "", clientIP)
 	user.FailedAttempts = 0
 	user.LockedUntil = nil
 	user.LastLoginTime = &now
 	return &LoginResult{
 		Token:              token,
-		ExpiresAt:          session.ExpiresAt,
+		ExpiresAt:          expiresAt,
 		MustChangePassword: user.MustChangePassword,
 		User:               user,
 	}, nil
@@ -153,15 +155,18 @@ func (s *Service) Authenticate(token string) (*Principal, error) {
 	if token == "" {
 		return nil, apperr.New(apperr.Unauthorized, "未登录或登录已过期")
 	}
-	session, err := s.repo.GetSessionByTokenHash(hashToken(token))
+	claims, err := s.parseToken(token)
+	if err != nil {
+		return nil, apperr.New(apperr.Unauthorized, "未登录或登录已过期")
+	}
+	session, err := s.repo.GetSession(claims.ID)
 	if err != nil {
 		return nil, apperr.Internal(err)
 	}
-	if session == nil {
+	if session == nil || session.UserID != claims.UID {
 		return nil, apperr.New(apperr.Unauthorized, "未登录或登录已过期")
 	}
 	if !time.Now().Before(session.ExpiresAt) {
-		_ = s.repo.DeleteSessionByID(session.ID)
 		return nil, apperr.New(apperr.Unauthorized, "登录已过期，请重新登录")
 	}
 	user, err := s.repo.GetUserByID(session.UserID)
@@ -169,17 +174,16 @@ func (s *Service) Authenticate(token string) (*Principal, error) {
 		return nil, apperr.Internal(err)
 	}
 	if user == nil || user.Status != StatusEnabled {
-		_ = s.repo.DeleteSessionByID(session.ID)
 		return nil, apperr.New(apperr.Unauthorized, "登录已失效，请重新登录")
 	}
-	return &Principal{User: user, Session: session}, nil
+	return &Principal{User: user, JTI: claims.ID, ExpiresAt: session.ExpiresAt}, nil
 }
 
 func (s *Service) Logout(principal *Principal, clientIP string) error {
-	if principal == nil || principal.Session == nil || principal.User == nil {
+	if principal == nil || principal.User == nil {
 		return nil
 	}
-	if err := s.repo.DeleteSessionByID(principal.Session.ID); err != nil {
+	if err := s.repo.DeleteUserSessions(principal.User.ID); err != nil {
 		return apperr.Internal(err)
 	}
 	s.audit(principal.User.ID, principal.User.Username, "logout", principal.User.Username, "", clientIP)
@@ -187,7 +191,7 @@ func (s *Service) Logout(principal *Principal, clientIP string) error {
 }
 
 func (s *Service) ChangePassword(principal *Principal, oldPassword, newPassword, clientIP string) error {
-	if principal == nil || principal.User == nil || principal.Session == nil {
+	if principal == nil || principal.User == nil {
 		return apperr.New(apperr.Unauthorized, "未登录或登录已过期")
 	}
 	if !verifyPassword(principal.User.PasswordHash, oldPassword) {
@@ -203,15 +207,15 @@ func (s *Service) ChangePassword(principal *Principal, oldPassword, newPassword,
 	if err != nil {
 		return apperr.Internal(err)
 	}
+	if err := s.repo.DeleteUserSessions(principal.User.ID); err != nil {
+		return apperr.Internal(err)
+	}
 	if err := s.repo.UpdateUser(principal.User.ID, map[string]interface{}{
 		"password_hash":        passwordHash,
 		"must_change_password": false,
 		"failed_attempts":      0,
 		"locked_until":         nil,
 	}); err != nil {
-		return apperr.Internal(err)
-	}
-	if err := s.repo.DeleteUserSessionsExcept(principal.User.ID, principal.Session.ID); err != nil {
 		return apperr.Internal(err)
 	}
 	principal.User.PasswordHash = passwordHash
@@ -299,20 +303,6 @@ func hashPassword(password string) (string, error) {
 
 func verifyPassword(passwordHash, password string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(passwordHash), []byte(password)) == nil
-}
-
-func generateToken() (string, string, error) {
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return "", "", err
-	}
-	token := base64.RawURLEncoding.EncodeToString(buf)
-	return token, hashToken(token), nil
-}
-
-func hashToken(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
 }
 
 func truncateRunes(value string, limit int) string {

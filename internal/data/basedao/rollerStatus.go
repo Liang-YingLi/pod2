@@ -60,3 +60,11 @@ func (rollerStatusDao *RollerStatusDao) ExistRollerStatusByDeviceID(DeviceID str
 	log.Logger.Infof("The number of rows affected：%v", result.RowsAffected)
 	return nil
 }
+
+func (rollerStatusDao *RollerStatusDao) GetAllRollerStatus() ([]basemodel.RollerStatus, error) {
+	var rows []basemodel.RollerStatus
+	if err := rollerStatusDao.DB.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

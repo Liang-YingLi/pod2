@@ -13,11 +13,11 @@ import (
 
 var ProviderSet = wire.NewSet(
 	NewAgvRepo,
-	NewAlarmInfoRepo,
+	NewAlarmRuleRepo,
+	NewAlarmRecordRepo,
 	NewBufferRepo,
 	NewBufferStatusRepo,
 	NewDeviceRepo,
-	NewDeviceWarningAlarmRepo,
 	NewLifterRepo,
 	NewLifterStatusRepo,
 	NewPortRepo,
@@ -45,8 +45,12 @@ func NewAgvRepo(db *gorm.DB) repo.AgvRepo {
 	return basedao.NewAgvDao(db)
 }
 
-func NewAlarmInfoRepo(db *gorm.DB) repo.AlarmInfoRepo {
-	return basedao.NewAlarmInfoDao(db)
+func NewAlarmRuleRepo(db *gorm.DB) repo.AlarmRuleRepo {
+	return basedao.NewAlarmRuleDao(db)
+}
+
+func NewAlarmRecordRepo(db *gorm.DB) repo.AlarmRecordRepo {
+	return basedao.NewAlarmRecordDao(db)
 }
 
 func NewBufferRepo(db *gorm.DB) repo.BufferRepo {
@@ -59,10 +63,6 @@ func NewBufferStatusRepo(db *gorm.DB) repo.BufferStatusRepo {
 
 func NewDeviceRepo(db *gorm.DB) repo.DeviceRepo {
 	return basedao.NewDeviceDao(db)
-}
-
-func NewDeviceWarningAlarmRepo(db *gorm.DB) repo.DeviceWarningAlarmRepo {
-	return basedao.NewDeviceWarningAlarmDao(db)
 }
 
 func NewLifterRepo(db *gorm.DB) repo.LifterRepo {

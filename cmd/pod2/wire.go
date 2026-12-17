@@ -6,6 +6,7 @@ package main
 import (
 	"github.com/google/wire"
 
+	"pod2/internal/biz/devicealarm"
 	servicesrcs "pod2/internal/biz/rcs"
 	"pod2/internal/biz/repair"
 	"pod2/internal/biz/roller"
@@ -51,6 +52,7 @@ func wireApp() (*App, func(), error) {
 		repair.NewService,
 		taskhandler.NewService,
 		sharebountypool.NewService,
+		devicealarm.NewService,
 		cronjob.NewService,
 		manual.NewHandler,
 		notify.NewHandler,

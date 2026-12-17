@@ -5,7 +5,7 @@ Usage:
     python regression/apifox/sync_apifox.py
 
 The script is intentionally idempotent:
-  * endpoints are imported only when the branch has no endpoints
+  * endpoints are imported or created when the branch is missing OpenAPI endpoints
   * test cases are matched by name and updated (or created)
   * the regression scenario is recreated from the current test cases
 """
@@ -45,6 +45,11 @@ MULTI_AGV_SCENARIO_DESCRIPTION = (
 CATEGORY_POSITIVE = 15230440
 SERVICE_NAME = "pod2_regression"
 
+AUTH_LOGIN_CASE = "回归-鉴权-管理员登录-含校验"
+AUTH_PROFILE_CASE = "回归-鉴权-当前用户信息-含校验"
+AUTH_USER_LIST_CASE = "回归-鉴权-用户列表-含校验"
+ACTIVE_ALARM_CASE = "回归-告警-活跃告警列表-含校验"
+
 SINGLE_SCENARIO_ORDER = [
     ("POST", "/api/v1/mcs/notify/deviceCallRequest", "回归-业务主链路-Buffer下料到Roller完成-含DB校验"),
     ("POST", "/api/v1/mcs/notify/deviceCallRequest", "回归-业务主链路-Roller交付Lifter完成-含DB校验"),
@@ -63,6 +68,10 @@ SINGLE_SCENARIO_ORDER = [
     ("GET", "/api/v1/webUI/task/getTimeLimit", "回归-超时配置查询-含DB校验"),
     ("GET", "/api/v1/webUI/alarm/getAlarmList", "回归-获取告警列表-含DB校验"),
     ("POST", "/api/v1/webUI/task/getMainTaskList", "回归-主任务列表-流程完成后-含DB校验"),
+    ("POST", "/api/v1/webUI/auth/login", AUTH_LOGIN_CASE),
+    ("GET", "/api/v1/webUI/auth/profile", AUTH_PROFILE_CASE),
+    ("GET", "/api/v1/webUI/user/list", AUTH_USER_LIST_CASE),
+    ("GET", "/api/v1/webUI/alarm/getActiveAlarmList", ACTIVE_ALARM_CASE),
 ]
 
 MULTI_AGV_SCENARIO_ORDER = [
@@ -242,9 +251,44 @@ def ensure_endpoints() -> dict[tuple[str, str], int]:
         ])
         current = endpoint_map()
         missing = required - set(current)
+    elif missing:
+        for method, path in sorted(missing):
+            operation = spec["paths"][path][method.lower()]
+            payload = {
+                "name": operation.get("summary") or f"{method} {path}",
+                "type": "http",
+                "method": method.lower(),
+                "path": path,
+                "description": operation.get("description") or "",
+                "tags": operation.get("tags") or [],
+            }
+            file_path = temp_json(
+                f"endpoint-{method.lower()}-{abs(hash(path))}", payload
+            )
+            apifox([
+                "endpoint", "create", "--project", str(PROJECT), "--branch", BRANCH,
+                "--file", str(file_path),
+            ])
+        current = endpoint_map()
+        missing = required - set(current)
     if missing:
-        raise RuntimeError(f"Apifox endpoints missing (import finished but paths not found): {sorted(missing)}")
-    return current
+        raise RuntimeError(f"Apifox endpoints still missing after sync: {sorted(missing)}")
+    return {key: current[key] for key in required}
+
+
+def ensure_branch_writable() -> None:
+    result = apifox(["branch", "list", "--project", str(PROJECT), "--type", "all"])
+    branch = next(
+        (item for item in result.get("data", []) if item.get("name") == BRANCH),
+        None,
+    )
+    if branch is None:
+        raise RuntimeError(f"Apifox branch not found: {BRANCH}")
+    if branch.get("isArchived") or branch.get("automationLifecycleStatus") == "ARCHIVED":
+        raise RuntimeError(
+            f"Apifox branch {BRANCH} is archived and read-only; "
+            "restore it in Apifox or switch APIFOX_BRANCH/common.APIFOX_BRANCH to a writable branch"
+        )
 
 
 # --------------------------------------------------------------------------- test cases
@@ -330,6 +374,14 @@ def make_test_case(name: str, endpoint: tuple[str, str], *, body=None, query: li
     endpoint_id = endpoint_ids.get((method.upper(), path))
     if endpoint_id is None:
         raise RuntimeError(f"endpoint {method} {path} not found in Apifox")
+    headers = []
+    if path.startswith("/api/v1/webUI/") and path != "/api/v1/webUI/auth/login":
+        headers.append({
+            "name": "Authorization",
+            "value": "Bearer {{authToken}}",
+            "type": "string",
+            "enable": True,
+        })
     return {
         "name": name,
         "categoryId": CATEGORY_POSITIVE,
@@ -339,7 +391,7 @@ def make_test_case(name: str, endpoint: tuple[str, str], *, body=None, query: li
         "parameters": {
             "query": query or [],
             "path": [],
-            "header": [],
+            "header": headers,
             "cookie": [],
         },
         "commonParameters": {},
@@ -938,7 +990,7 @@ def desired_test_cases(ids: dict) -> list[dict]:
             http_200(), response_check("接口code=0", "$.code", "0"),
             *db_check("无设备告警记录",
                       "SELECT IF(COUNT(*)=0, 'OK', CONCAT('FAIL:', COUNT(*))) AS result "
-                      "FROM device_warning_alarm", "db_alarm_empty"),
+                      "FROM alarm_record", "db_alarm_empty"),
         ],
         endpoint_ids=endpoint_ids,
     ))
@@ -1458,6 +1510,51 @@ def desired_test_cases(ids: dict) -> list[dict]:
         post=post_with_delay(30000, priority_checks),
         endpoint_ids=endpoint_ids,
     ))
+    cases.append(make_test_case(
+        AUTH_LOGIN_CASE,
+        ("POST", "/api/v1/webUI/auth/login"),
+        body={
+            "username": common.TEST_ADMIN_USERNAME,
+            "password": common.TEST_ADMIN_PASSWORD,
+        },
+        post=[
+            http_200(),
+            response_check("接口code=0", "$.code", "0"),
+            response_check("登录用户名", "$.data.user.username", common.TEST_ADMIN_USERNAME),
+        ],
+        endpoint_ids=endpoint_ids,
+    ))
+    cases.append(make_test_case(
+        AUTH_PROFILE_CASE,
+        ("GET", "/api/v1/webUI/auth/profile"),
+        query=[q("reqCode", "reg-auth-profile")],
+        post=[
+            http_200(),
+            response_check("接口code=0", "$.code", "0"),
+            response_check("当前用户名", "$.data.username", common.TEST_ADMIN_USERNAME),
+        ],
+        endpoint_ids=endpoint_ids,
+    ))
+    cases.append(make_test_case(
+        AUTH_USER_LIST_CASE,
+        ("GET", "/api/v1/webUI/user/list"),
+        query=[q("reqCode", "reg-auth-users")],
+        post=[
+            http_200(),
+            response_check("接口code=0", "$.code", "0"),
+        ],
+        endpoint_ids=endpoint_ids,
+    ))
+    cases.append(make_test_case(
+        ACTIVE_ALARM_CASE,
+        ("GET", "/api/v1/webUI/alarm/getActiveAlarmList"),
+        query=[q("reqCode", "reg-active-alarm-list")],
+        post=[
+            http_200(),
+            response_check("接口code=0", "$.code", "0"),
+        ],
+        endpoint_ids=endpoint_ids,
+    ))
     return cases
 
 
@@ -1545,6 +1642,7 @@ def build_scenario(ids: dict, case_ids: dict[str, int], endpoint_ids: dict[tuple
 
 def main() -> int:
     common.ensure_runtime_dirs()
+    ensure_branch_writable()
     environment_id = ensure_environment()
     db_connection_id = ensure_db_connection()
     endpoint_ids = ensure_endpoints()

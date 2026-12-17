@@ -10,6 +10,7 @@
 .idea
 .log
 log/logfile/*
+log/logfile_web/*
 
 # Local regression harness (generated runtime, reports, Python caches)
 regression/runtime/
@@ -19,5 +20,4 @@ __pycache__/
 
 # Local Apifox CLI metadata
 .apifox/
-
 

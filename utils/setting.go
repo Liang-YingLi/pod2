@@ -3,6 +3,7 @@ package utils
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -21,6 +22,7 @@ var (
 	DbName    string
 	RedisHost string
 	RedisPort string
+	JwtSecret string
 
 	UseUUID   string
 	DbCharset string
@@ -102,11 +104,16 @@ type configConfig struct {
 	RightInput int `yaml:"rightInput"`
 }
 
+type authConfig struct {
+	JwtSecret string `yaml:"jwtSecret"`
+}
+
 type fileConfig struct {
 	Server   serverConfig   `yaml:"server"`
 	Database databaseConfig `yaml:"database"`
 	Global   globalConfig   `yaml:"global"`
 	Config   configConfig   `yaml:"config"`
+	Auth     authConfig     `yaml:"auth"`
 }
 
 func init() {
@@ -148,6 +155,7 @@ func init() {
 	DbName = cfg.Database.DbName
 	RedisHost = cfg.Database.RedisHost
 	RedisPort = cfg.Database.RedisPort
+	JwtSecret = loadJwtSecret(cfg.Auth.JwtSecret)
 	UseUUID = cfg.Database.UseUUID
 	DbCharset = cfg.Database.DbCharset
 
@@ -174,4 +182,11 @@ func init() {
 	NgUnLoad = cfg.Config.NgUnLoad
 	LeftInput = cfg.Config.LeftInput
 	RightInput = cfg.Config.RightInput
+}
+
+func loadJwtSecret(configSecret string) string {
+	if envSecret := strings.TrimSpace(os.Getenv("POD2_JWT_SECRET")); envSecret != "" {
+		return envSecret
+	}
+	return strings.TrimSpace(configSecret)
 }

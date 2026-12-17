@@ -5,5 +5,5 @@ import (
 )
 
 type AlarmDTO struct {
-	AlarmList []*basemodel.DeviceWarningAlarm `json:"alarmList"`
+	AlarmList []*basemodel.AlarmRecord `json:"alarmList"`
 }

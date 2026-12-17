@@ -210,7 +210,7 @@ def stop_services(*, include_redis: bool = True) -> None:
 def build_pod2() -> None:
     common.ensure_runtime_dirs()
     proc = subprocess.run(
-        ["go", "build", "-o", str(POD2_BINARY), "."],
+        ["go", "build", "-o", str(POD2_BINARY), "./cmd/pod2"],
         cwd=str(common.PROJECT_ROOT),
         capture_output=True,
         text=True,
@@ -235,7 +235,9 @@ def stage_rollers(agv_count: int = 1) -> None:
         shutil.copytree(
             common.ROLLER_SOURCE,
             stage_dir,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "logfile", "*.log", ".gitignore", "README.md"),
+            ignore=shutil.ignore_patterns(
+                "__pycache__", "*.pyc", "logfile", "*.log", ".gitignore", "README.md", ".git", ".idea"
+            ),
         )
         (stage_dir / "log" / "logfile").mkdir(parents=True, exist_ok=True)
         config = {
@@ -252,49 +254,43 @@ def stage_rollers(agv_count: int = 1) -> None:
 
 
 def write_test_config() -> None:
-    cfg = common.load_ini()
-    get = lambda section, key, default="": cfg.get(section, key, fallback=default)  # noqa: E731
-    text = f"""[server]
-AppMode = release
-HTTPPort = :{common.POD2_PORT}
-
-[database]
-Db = {get('database', 'Db', 'mysql')}
-DbHost = {get('database', 'DbHost', '127.0.0.1')}
-DbPort = {get('database', 'DbPort', '3306')}
-DbUser = {get('database', 'DbUser', 'root')}
-DbPassWord = {get('database', 'DbPassWord', '123456')}
-DbName = {common.TEST_DB}
-RedisHost = {get('database', 'RedisHost', '127.0.0.1')}
-RedisPort = {common.TEST_REDIS_PORT}
-UseUUID = {get('database', 'UseUUID', 'true')}
-DbCharset = {get('database', 'DbCharset', 'utf8mb4')}
-
-[global]
-RcsIP = 127.0.0.1
-RcsPort = {common.RCS_PORT}
-RcsToken = {get('global', 'RcsToken', '')}
-RollerPort = {common.ROLLER_PORT}
-TcsPort = {common.DEVICE_SIM_PORT}
-BufferPort = {common.DEVICE_SIM_PORT}
-LifterPort = {common.DEVICE_SIM_PORT}
-MiddlewareSystemPort = {common.POD2_PORT}
-BountyBaseCount = {get('global', 'BountyBaseCount', '100')}
-PriorityOne = {get('global', 'PriorityOne', '1')}
-PriorityTwo = {get('global', 'PriorityTwo', '2')}
-PriorityThree = {get('global', 'PriorityThree', '3')}
-PriorityBase = {get('global', 'PriorityBase', '1')}
-
-[config]
-Load = {get('config', 'Load', '2')}
-UnLoad = {get('config', 'UnLoad', '1')}
-NgUnLoad = {get('config', 'NgUnLoad', '3')}
-LeftInput = {get('config', 'LeftInput', '1')}
-RightInput = {get('config', 'RightInput', '2')}
-"""
+    cfg = common.load_project_config()
+    overrides = {
+        "server": {
+            "appMode": "release",
+            "httpPort": f":{common.POD2_PORT}",
+        },
+        "database": {
+            "dbName": common.TEST_DB,
+            "redisHost": "127.0.0.1",
+            "redisPort": str(common.TEST_REDIS_PORT),
+        },
+        "global": {
+            "rcsIP": "127.0.0.1",
+            "rcsPort": str(common.RCS_PORT),
+            "rollerIP": "127.0.0.1",
+            "rollerPort": str(common.ROLLER_PORT),
+            "bufferIP": "127.0.0.1",
+            "bufferPort": str(common.DEVICE_SIM_PORT),
+            "lifterIP": "127.0.0.1",
+            "lifterPort": str(common.DEVICE_SIM_PORT),
+            "tcsIP": "127.0.0.1",
+            "tcsPort": str(common.DEVICE_SIM_PORT),
+            "middlewareSystemPort": str(common.POD2_PORT),
+        },
+        "auth": {
+            "jwtSecret": common.TEST_JWT_SECRET,
+        },
+    }
+    for section, values in overrides.items():
+        cfg.setdefault(section, {}).update(values)
+    text = common.dump_project_config(cfg)
     config_dir = common.WORK_DIR / "config"
     config_dir.mkdir(parents=True, exist_ok=True)
-    (config_dir / "config.ini").write_text(text, encoding="utf-8")
+    legacy_config = config_dir / "config.ini"
+    if legacy_config.exists():
+        legacy_config.unlink()
+    (config_dir / "config.yaml").write_text(text, encoding="utf-8")
     (common.WORK_DIR / "log" / "logfile").mkdir(parents=True, exist_ok=True)
 
 
@@ -389,6 +385,7 @@ def start_services(
         pod2 = _spawn("pod2", [str(POD2_BINARY)], common.WORK_DIR)
         services["pod2"] = {"pid": pod2.pid}
         common.wait_port("127.0.0.1", common.POD2_PORT, timeout=20, description="pod2 backend")
+        common.authenticate_test_admin()
 
         for index, profile in enumerate(profiles):
             stage_dir = _roller_stage_dir(index, profile)
@@ -538,6 +535,7 @@ def run_apifox_suite(scenario_id: int, *, keep: bool = False) -> int:
         "-r", "cli,json",
         "--out-dir", str(out_dir),
         "--database-connection", str(db_conf),
+        "--env-var", f"authToken={common.auth_token()}",
         "--timeout-request", "60000",
     ]
     proc = subprocess.run(cmd, capture_output=True, timeout=600, **NO_WINDOW)

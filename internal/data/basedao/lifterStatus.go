@@ -60,3 +60,11 @@ func (lifterStatusDao *LifterStatusDao) GetByLifterID(lifterID string) (basemode
 
 	return lifterStatus, nil
 }
+
+func (lifterStatusDao *LifterStatusDao) GetAllLifterStatus() ([]basemodel.LifterStatus, error) {
+	var rows []basemodel.LifterStatus
+	if err := lifterStatusDao.DB.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

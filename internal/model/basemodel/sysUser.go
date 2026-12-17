@@ -17,16 +17,6 @@ type SysUser struct {
 	UpdateTime         time.Time  `json:"updateTime" gorm:"column:update_time;default:current_timestamp on update current_timestamp"`
 }
 
-type SysSession struct {
-	ID         uint      `json:"id" gorm:"primaryKey"`
-	UserID     uint      `json:"userId" gorm:"column:user_id;index;not null"`
-	TokenHash  string    `json:"-" gorm:"column:token_hash;size:64;uniqueIndex;not null"`
-	ExpiresAt  time.Time `json:"expiresAt" gorm:"column:expires_at;index;not null"`
-	ClientIP   string    `json:"clientIp" gorm:"column:client_ip;size:64"`
-	UserAgent  string    `json:"userAgent" gorm:"column:user_agent;size:255"`
-	CreateTime time.Time `json:"createTime" gorm:"column:create_time"`
-}
-
 type SysAuditLog struct {
 	ID         uint      `json:"id" gorm:"primaryKey"`
 	UserID     uint      `json:"userId" gorm:"column:user_id;index"`

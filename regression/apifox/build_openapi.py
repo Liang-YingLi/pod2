@@ -49,12 +49,6 @@ ENDPOINTS = [
     ("POST", "/api/v1/mcs/notify/midwareHeartbeat", "设备通知", "中间件心跳",
      "设备中间件心跳。",
      {"reqCode": "hb-2", "reqTime": "2026-12-15 17:20:00", "deviceType": "01", "deviceId": "01"}),
-    ("POST", "/api/v1/mcs/notify/deviceWarningAlarm", "设备通知", "设备告警上报",
-     "设备告警/警告上报，16 位二进制字符串。",
-     {"reqCode": "wa-1", "reqTime": "2026-12-15 17:20:00", "deviceType": "01", "deviceId": "01",
-      "param": {"writeWarningCode1": "0000000000000000", "writeAlarmCode1": "0000000000000000",
-                "readWarningCode1": "0000000000000000", "readWarningCode2": "0000000000000000",
-                "readAlarmCode1": "0000000000000001", "readAlarmCode2": "0000000000000000"}}),
     ("POST", "/api/v1/mcs/notify/leaveRepairArea", "设备通知", "离开维修区确认",
      "roller 离开人工维修区后通知 MCS 继续 AGV 任务。",
      {"reqCode": "leave-1", "reqTime": "2026-12-15 17:20:00", "deviceType": "01", "deviceId": "01",
@@ -94,6 +88,12 @@ ENDPOINTS = [
     ("POST", "/api/v1/webUI/device/updateLifterList", "WebUI设备", "更新Lifter列表", "更新 Lifter 信息。", {}),
     ("POST", "/api/v1/webUI/device/updateLifterIpOrLocation", "WebUI设备", "更新Lifter IP或位置", "更新 Lifter IP 或料口位置。", {}),
 
+    # WebUI auth
+    ("POST", "/api/v1/webUI/auth/login", "WebUI鉴权", "管理员登录", "用户名密码登录，返回 JWT 与首次改密标记。",
+     {"username": "admin", "password": "Pod2Regression123"}),
+    ("GET", "/api/v1/webUI/auth/profile", "WebUI鉴权", "当前用户信息", None, None),
+    ("GET", "/api/v1/webUI/user/list", "WebUI鉴权", "用户列表", None, None),
+
     # WebUI task
     ("POST", "/api/v1/webUI/task/getMainTaskList", "WebUI任务", "获取主任务列表", "按 taskID/agvID 过滤主任务。", {}),
     ("POST", "/api/v1/webUI/task/resetMainTaskList", "WebUI任务", "重置主任务", "前端手动取消主任务并解锁。", {}),
@@ -102,6 +102,7 @@ ENDPOINTS = [
 
     # WebUI alarm
     ("GET", "/api/v1/webUI/alarm/getAlarmList", "WebUI告警", "获取告警列表", None, None),
+    ("GET", "/api/v1/webUI/alarm/getActiveAlarmList", "WebUI告警", "获取活跃告警列表", None, None),
 ]
 
 

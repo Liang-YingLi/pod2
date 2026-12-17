@@ -63,3 +63,11 @@ func (bufferStatusDao *BufferStatusDao) GetByDeviceID(DeviceID string) (basemode
 
 	return bufferStatus, nil
 }
+
+func (bufferStatusDao *BufferStatusDao) GetAllBufferStatus() ([]basemodel.BufferStatus, error) {
+	var rows []basemodel.BufferStatus
+	if err := bufferStatusDao.DB.Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

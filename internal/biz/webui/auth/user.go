@@ -77,17 +77,17 @@ func (s *Service) SetUserStatus(principal *Principal, userID uint, enabled bool,
 		status = StatusEnabled
 		action = "user_enable"
 	}
+	if !enabled {
+		if err := s.repo.DeleteUserSessions(userID); err != nil {
+			return apperr.Internal(err)
+		}
+	}
 	if err := s.repo.UpdateUser(userID, map[string]interface{}{
 		"status":          status,
 		"failed_attempts": 0,
 		"locked_until":    nil,
 	}); err != nil {
 		return apperr.Internal(err)
-	}
-	if !enabled {
-		if err := s.repo.DeleteSessionsByUserID(userID); err != nil {
-			return apperr.Internal(err)
-		}
 	}
 	s.RecordAudit(principal, action, target.Username, "", clientIP)
 	return nil
@@ -111,15 +111,15 @@ func (s *Service) ResetPassword(principal *Principal, userID uint, newPassword, 
 	if err != nil {
 		return apperr.Internal(err)
 	}
+	if err := s.repo.DeleteUserSessions(userID); err != nil {
+		return apperr.Internal(err)
+	}
 	if err := s.repo.UpdateUser(userID, map[string]interface{}{
 		"password_hash":        passwordHash,
 		"must_change_password": true,
 		"failed_attempts":      0,
 		"locked_until":         nil,
 	}); err != nil {
-		return apperr.Internal(err)
-	}
-	if err := s.repo.DeleteSessionsByUserID(userID); err != nil {
 		return apperr.Internal(err)
 	}
 	s.RecordAudit(principal, "user_reset_password", target.Username, "", clientIP)

@@ -39,13 +39,14 @@ type AgvTaskRepo interface {
 	UpdateAgvTaskTODB(agvTask taskmodel.AgvTask) error
 }
 
-type AlarmInfoRepo interface {
-	GetAllAlarmInfo() ([]basemodel.AlarmInfo, error)
-	GetAlarmInfoByCodeAndType(alarmCode, alarmType, deviceType string) (basemodel.AlarmInfo, error)
-	GetAlarmInfoByID(id uint) (basemodel.AlarmInfo, error)
-	CreateAlarmInfo(alarm basemodel.AlarmInfo) (basemodel.AlarmInfo, error)
-	UpdateAlarmInfo(alarm basemodel.AlarmInfo) error
-	SoftDeleteAlarmInfo(id uint) error
+type AlarmRuleRepo interface {
+	GetEnabledByDeviceType(deviceType string) ([]basemodel.AlarmRule, error)
+	GetAllEnabled() ([]basemodel.AlarmRule, error)
+}
+
+type AlarmRecordRepo interface {
+	CreateBatch(records []basemodel.AlarmRecord) error
+	GetAllRecords() ([]basemodel.AlarmRecord, error)
 }
 
 type BufferRepo interface {
@@ -61,6 +62,7 @@ type BufferStatusRepo interface {
 	ExistBufferStatusByDeviceID(DeviceID string) error
 	UpdateBufferStatusToDB(bufferStatus basemodel.BufferStatus) error
 	GetByDeviceID(DeviceID string) (basemodel.BufferStatus, error)
+	GetAllBufferStatus() ([]basemodel.BufferStatus, error)
 }
 
 type DeviceRepo interface {
@@ -70,21 +72,6 @@ type DeviceRepo interface {
 	UpdateDeviceStatus(d basemodel.Device) error
 	IsIPAlreadyUsed(ip string) (bool, error)
 	IsLocationAlreadyUsed(location string) (bool, error)
-}
-
-type DeviceWarningAlarmRepo interface {
-	GetAllAlarms() ([]basemodel.DeviceWarningAlarm, error)
-	Create(alarm basemodel.DeviceWarningAlarm) error
-	Update(alarm basemodel.DeviceWarningAlarm) error
-	AddOrNot(alarm basemodel.DeviceWarningAlarm) error
-	GetByDeviceTypeAndID(deviceType string, deviceID string) (*basemodel.DeviceWarningAlarm, error)
-	GetAllByDeviceTypeAndID(deviceType string, deviceID string) ([]basemodel.DeviceWarningAlarm, error)
-	GetAllByDeviceTypeAndIDAndOther(
-		deviceType string, deviceID string, fieldName string, fieldValue interface{}) ([]basemodel.DeviceWarningAlarm, error)
-	UpdateAlarm(sqlQuery string, args ...interface{}) error
-	UpdateWriteWarningCode1ByID(id uint, writeWarningCode1 string) error
-	DeleteByID(id uint) error
-	ForceDelete(alarm basemodel.DeviceWarningAlarm) error
 }
 
 type LifterRepo interface {
@@ -100,6 +87,7 @@ type LifterStatusRepo interface {
 	ExistLifterStatusByDeviceID(DeviceID string) error
 	UpdateLifterStatusToDB(lifterStatus basemodel.LifterStatus) error
 	GetByLifterID(lifterID string) (basemodel.LifterStatus, error)
+	GetAllLifterStatus() ([]basemodel.LifterStatus, error)
 }
 
 type MainTaskRepo interface {
@@ -164,6 +152,7 @@ type RollerStatusRepo interface {
 	CreateRollerStatus(rollerStatus basemodel.RollerStatus) error
 	UpdateRollerStatusToDB(rollerStatus basemodel.RollerStatus) error
 	ExistRollerStatusByDeviceID(DeviceID string) error
+	GetAllRollerStatus() ([]basemodel.RollerStatus, error)
 }
 
 type RollerTaskRepo interface {

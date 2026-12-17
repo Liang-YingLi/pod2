@@ -49,8 +49,6 @@ func InitRouter(deps RouterDeps) {
 		mcsNotifyRouter.POST("/deviceTaskCallback", deps.NotifyHandler.DeviceTaskCallback)
 		mcsNotifyRouter.POST("/deviceHeartbeat", deps.NotifyHandler.DeviceHeartbeat)
 		mcsNotifyRouter.POST("/midwareHeartbeat", deps.NotifyHandler.MidwareHeartbeat)
-		mcsNotifyRouter.POST("/deviceWarningAlarm", deps.NotifyHandler.DeviceWarningAlarm)
-
 		//mcsNotifyRouter.POST("/materialTypeSelection", notify.MaterialTypeSelection)
 
 		mcsNotifyRouter.POST("/leaveRepairArea", deps.NotifyHandler.LeaveRepairArea)   // 离开人工维修区确认
@@ -125,6 +123,7 @@ func InitRouter(deps RouterDeps) {
 		alarmRouter := authed.Group("/alarm")
 		{
 			alarmRouter.GET("/getAlarmList", httpresp.Handle(deps.AlarmController.GetAlarmList))
+			alarmRouter.GET("/getActiveAlarmList", httpresp.Handle(deps.AlarmController.GetActiveAlarmList))
 		}
 	}
 

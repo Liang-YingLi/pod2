@@ -115,7 +115,8 @@ def _req_code(prefix: str) -> str:
 
 
 def api_post(path: str, payload: dict) -> dict:
-    status, body = common.http_request_json(common.POD2_BASE + path, payload)
+    headers = common.auth_headers() if path.startswith("/api/v1/webUI/") else None
+    status, body = common.http_request_json(common.POD2_BASE + path, payload, headers=headers)
     if status != 200 or not isinstance(body, dict) or str(body.get("code")) != "0":
         raise AssertionError(f"POST {path} failed: HTTP {status}, body={body!r}")
     return body
@@ -455,9 +456,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case", action="append", choices=sorted(TESTS),
                         help="run only the named case (repeatable)")
     parser.add_argument("--report", type=Path, help="write the result JSON here")
+    parser.add_argument("--no-build", action="store_true", help="skip go build; reuse runtime/pod2.exe")
     args = parser.parse_args(argv)
     selected = args.case or list(TESTS)
     results = []
+    if not args.no_build:
+        print("building pod2", flush=True)
+        harness.build_pod2()
 
     for name in selected:
         print(f"RUN  {name}", flush=True)

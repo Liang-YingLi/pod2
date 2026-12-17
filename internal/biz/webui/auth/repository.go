@@ -25,12 +25,18 @@ type Repository interface {
 	ListUsers(keyword string) ([]basemodel.SysUser, error)
 	UpdateUser(id uint, fields map[string]interface{}) error
 
-	CreateSession(session *basemodel.SysSession) error
-	GetSessionByTokenHash(tokenHash string) (*basemodel.SysSession, error)
-	DeleteSessionByID(id uint) error
-	DeleteSessionsByUserID(userID uint) error
-	DeleteUserSessionsExcept(userID uint, exceptSessionID uint) error
-	DeleteExpiredSessions(now time.Time) error
+	CreateSession(session *SessionInfo) error
+	GetSession(jti string) (*SessionInfo, error)
+	DeleteUserSessions(userID uint) error
 
 	CreateAuditLog(entry *basemodel.SysAuditLog) error
+}
+
+type SessionInfo struct {
+	JTI        string    `json:"jti"`
+	UserID     uint      `json:"userId"`
+	ExpiresAt  time.Time `json:"expiresAt"`
+	ClientIP   string    `json:"clientIp,omitempty"`
+	UserAgent  string    `json:"userAgent,omitempty"`
+	CreateTime time.Time `json:"createTime"`
 }

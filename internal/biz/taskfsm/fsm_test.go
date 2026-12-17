@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -151,7 +152,8 @@ func TestMachinesAreSelfConsistent(t *testing.T) {
 }
 
 // TestNoDirectTaskStatusWrites is the enforcement gate: lifecycle statuses of
-// the four task tables can only be written from the taskfsm package.
+// the four task tables can only be written from the taskfsm package. Composite
+// literals of read-only task DTOs are not database writes and are ignored.
 func TestNoDirectTaskStatusWrites(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -201,6 +203,9 @@ func TestNoDirectTaskStatusWrites(t *testing.T) {
 					}
 				}
 			case *ast.CompositeLit:
+				if isTaskDTOType(file, x.Type) {
+					return true
+				}
 				if !isTaskTypeName(taskTypeName(x.Type)) {
 					return true
 				}
@@ -325,6 +330,31 @@ func isTaskTypeName(name string) bool {
 	switch name {
 	case "MainTask", "AgvTask", "RollerTask", "TcsTask":
 		return true
+	}
+	return false
+}
+
+func isTaskDTOType(file *ast.File, expr ast.Expr) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	for _, imp := range file.Imports {
+		importPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || !strings.HasSuffix(importPath, "/internal/biz/task") {
+			continue
+		}
+		name := path.Base(importPath)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == pkg.Name {
+			return true
+		}
 	}
 	return false
 }

@@ -7,6 +7,7 @@
 package main
 
 import (
+	"pod2/internal/biz/devicealarm"
 	"pod2/internal/biz/rcs"
 	"pod2/internal/biz/repair"
 	"pod2/internal/biz/roller"
@@ -77,16 +78,17 @@ func wireApp() (*App, func(), error) {
 	deviceRepo := data.NewDeviceRepo(db)
 	serviceImpl := impl2.NewDeviceServiceImpl(deviceRepo, agvRepo, rollerRepo, bufferRepo, lifterRepo, portRepo, repairAreaRepo, repoMainTaskRepo, taskhandlerService)
 	deviceController := controller.NewDeviceController(serviceImpl)
-	alarmInfoRepo := data.NewAlarmInfoRepo(db)
-	deviceWarningAlarmRepo := data.NewDeviceWarningAlarmRepo(db)
-	alarmServiceImpl := impl4.NewAlarmServiceImpl(deviceWarningAlarmRepo, alarmInfoRepo)
+	alarmRecordRepo := data.NewAlarmRecordRepo(db)
+	alarmRuleRepo := data.NewAlarmRuleRepo(db)
+	deviceAlarmService := devicealarm.NewService(alarmRuleRepo, alarmRecordRepo, rollerStatusRepo, bufferStatusRepo, lifterStatusRepo)
+	alarmServiceImpl := impl4.NewAlarmServiceImpl(alarmRecordRepo, deviceAlarmService)
 	alarmController := v1.NewAlarmController(alarmServiceImpl)
-	authRepo := data.NewAuthRepo(db)
+	authRepo := data.NewAuthRepo(db, client)
 	authService := webauth.NewService(authRepo)
 	authHandler := authhttp.NewHandler(authService)
 	rcsHandler := rcs2.NewHandler(agvRepo, portRepo, repoMainTaskRepo, agvTaskRepo, agvIdleScheduleTaskRepo, repairService, stateMachine)
 	portDemandRepo := data.NewPortDemandRepo(db)
-	notifyHandler := notify.NewHandler(portRepo, workerRepo, repoMainTaskRepo, portDemandRepo, rollerRepo, bufferRepo, lifterRepo, deviceWarningAlarmRepo, rollerStatusRepo, agvRepo, bufferStatusRepo, lifterStatusRepo, rollerTaskRepo, tcsTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, rcsService, repairService, bountyMissionRepo)
+	notifyHandler := notify.NewHandler(portRepo, workerRepo, repoMainTaskRepo, portDemandRepo, rollerRepo, bufferRepo, lifterRepo, deviceAlarmService, rollerStatusRepo, agvRepo, bufferStatusRepo, lifterStatusRepo, rollerTaskRepo, tcsTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, rcsService, repairService, bountyMissionRepo)
 	manualHandler := manual.NewHandler(rollerRepo, repoMainTaskRepo, tcsTaskRepo, rollerTaskRepo, agvTaskRepo, taskhandlerService, stateMachine, repairService, rcsService)
 	plcHandler := plc.NewHandler(repoMainTaskRepo)
 	routerDeps := httpapi.RouterDeps{

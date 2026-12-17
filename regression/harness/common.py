@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import configparser
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -21,6 +21,7 @@ WORK_DIR = RUNTIME_DIR / "pod2_workdir"
 ROLLER_STAGE_DIR = RUNTIME_DIR / "roller_pi"
 PIDS_FILE = RUNTIME_DIR / "pids.json"
 IDS_FILE = REGRESSION_DIR / "apifox" / "ids.json"
+PROJECT_CONFIG = PROJECT_ROOT / "config" / "config.yaml"
 
 POD2_PORT = 18000
 POD2_BASE = f"http://127.0.0.1:{POD2_PORT}"
@@ -136,12 +137,32 @@ TEST_REDIS_IMAGE = "redis:6.2.7"
 MYSQL_CONTAINER = "mysql"
 SOURCE_DB = "pod2"
 TEST_DB = "pod2_regression"
-ROLLER_SOURCE = Path(r"C:\MyFile\Project\GoProject\Midware_system\roller_pi")
+ROLLER_SOURCE = Path(r"C:\MyFile\Project\GoProject\roller_pi")
 
 APIFOX_PROJECT = 9150080
-APIFOX_BRANCH = "ai/20261215-from-main-pod2-regression"
+APIFOX_BRANCH = "ai/20261217-from-main-pod2-regression"
 APIFOX_ENV = 51105550
 APIFOX_DB_CONNECTION = 154028
+
+TEST_ADMIN_USERNAME = "admin"
+TEST_ADMIN_INITIAL_PASSWORD = "admin123"
+TEST_ADMIN_PASSWORD = "Pod2Regression123"
+TEST_JWT_SECRET = "pod2-regression-jwt-secret-for-tests"
+
+NUMERIC_CONFIG_KEYS = {
+    "bountyBaseCount",
+    "priorityOne",
+    "priorityTwo",
+    "priorityThree",
+    "priorityBase",
+    "load",
+    "unLoad",
+    "ngUnLoad",
+    "leftInput",
+    "rightInput",
+}
+
+_AUTH_TOKEN: str | None = None
 
 
 def ensure_runtime_dirs() -> None:
@@ -149,20 +170,68 @@ def ensure_runtime_dirs() -> None:
         path.mkdir(parents=True, exist_ok=True)
 
 
-def load_ini() -> configparser.ConfigParser:
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.read(PROJECT_ROOT / "config" / "config.ini", encoding="utf-8")
-    return parser
+def _parse_config_value(raw: str) -> str:
+    value = raw.strip()
+    if not value:
+        return ""
+    if value.startswith('"'):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid double-quoted config value: {raw!r}") from exc
+    if value.startswith("'") and value.endswith("'"):
+        return value[1:-1].replace("''", "'")
+    return value
+
+
+def load_project_config() -> dict[str, dict[str, str]]:
+    if not PROJECT_CONFIG.exists():
+        raise FileNotFoundError(f"project config not found: {PROJECT_CONFIG}")
+
+    sections: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    for line_number, raw in enumerate(
+        PROJECT_CONFIG.read_text(encoding="utf-8-sig").splitlines(), start=1
+    ):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if not raw[:1].isspace():
+            if not stripped.endswith(":"):
+                raise ValueError(f"unsupported top-level YAML at line {line_number}: {raw!r}")
+            current = stripped[:-1].strip()
+            sections.setdefault(current, {})
+            continue
+        if current is None or ":" not in stripped:
+            raise ValueError(f"unsupported YAML line at line {line_number}: {raw!r}")
+        key, value = stripped.split(":", 1)
+        sections[current][key.strip()] = _parse_config_value(value)
+    return sections
+
+
+def dump_project_config(config: dict[str, dict[str, str]]) -> str:
+    lines = []
+    for section, items in config.items():
+        lines.append(f"{section}:")
+        for key, value in items.items():
+            text = str(value)
+            if key in NUMERIC_CONFIG_KEYS and re.fullmatch(r"-?\d+(?:\.\d+)?", text):
+                rendered = text
+            else:
+                rendered = json.dumps(text, ensure_ascii=False)
+            lines.append(f"  {key}: {rendered}")
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def db_settings() -> dict:
-    cfg = load_ini()
+    db = load_project_config()["database"]
     return {
-        "host": cfg.get("database", "DbHost"),
-        "port": cfg.get("database", "DbPort"),
-        "user": cfg.get("database", "DbUser"),
-        "password": cfg.get("database", "DbPassWord"),
-        "name": cfg.get("database", "DbName"),
+        "host": db["dbHost"],
+        "port": db["dbPort"],
+        "user": db["dbUser"],
+        "password": db["dbPassword"],
+        "name": db["dbName"],
     }
 
 
@@ -369,6 +438,69 @@ def http_request_json(url: str, payload=None, method: str | None = None, timeout
         except json.JSONDecodeError:
             body = text
         return exc.code, body
+
+
+def _login_result_ok(status: int, body) -> bool:
+    return status == 200 and isinstance(body, dict) and str(body.get("code")) == "0"
+
+
+def _login_admin(password: str):
+    return http_request_json(
+        POD2_BASE + "/api/v1/webUI/auth/login",
+        {"username": TEST_ADMIN_USERNAME, "password": password},
+    )
+
+
+def authenticate_test_admin() -> str:
+    global _AUTH_TOKEN
+    _AUTH_TOKEN = None
+    last = None
+    for password in (TEST_ADMIN_INITIAL_PASSWORD, TEST_ADMIN_PASSWORD):
+        status, body = _login_admin(password)
+        last = (status, body)
+        if not _login_result_ok(status, body):
+            continue
+        data = body.get("data") or {}
+        token = str(data.get("token") or "")
+        if not token:
+            raise RuntimeError("test admin login response did not include a token")
+        if data.get("mustChangePassword"):
+            if password == TEST_ADMIN_PASSWORD:
+                raise RuntimeError("test admin still requires a password change")
+            status, change_body = http_request_json(
+                POD2_BASE + "/api/v1/webUI/auth/changePassword",
+                {"oldPassword": password, "newPassword": TEST_ADMIN_PASSWORD},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if not _login_result_ok(status, change_body):
+                raise RuntimeError(
+                    f"test admin password change failed: HTTP {status}, body={change_body!r}"
+                )
+            status, body = _login_admin(TEST_ADMIN_PASSWORD)
+            if not _login_result_ok(status, body):
+                raise RuntimeError(f"test admin relogin failed: HTTP {status}, body={body!r}")
+            data = body.get("data") or {}
+            if data.get("mustChangePassword"):
+                raise RuntimeError("test admin still requires a password change after changing it")
+            token = str(data.get("token") or "")
+            if not token:
+                raise RuntimeError("test admin relogin response did not include a token")
+        _AUTH_TOKEN = token
+        return token
+    if last is None:
+        raise RuntimeError("test admin authentication was not attempted")
+    status, body = last
+    raise RuntimeError(f"test admin login failed: HTTP {status}, body={body!r}")
+
+
+def auth_token() -> str:
+    if not _AUTH_TOKEN:
+        raise RuntimeError("test admin is not authenticated")
+    return _AUTH_TOKEN
+
+
+def auth_headers() -> dict[str, str]:
+    return {"Authorization": f"Bearer {auth_token()}"}
 
 
 def wait_until(predicate, *, timeout: float = 30.0, interval: float = 0.25, description: str = "condition"):

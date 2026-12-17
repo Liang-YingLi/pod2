@@ -208,33 +208,6 @@ INSERT INTO `device` VALUES (11, 'Buffer', '07', '2024-12-06 16:38:30', '2024-12
 INSERT INTO `device` VALUES (12, 'Buffer', '08', '2024-12-06 16:38:31', '2024-12-06 16:55:38', NULL);
 
 -- ----------------------------
--- Table structure for device_warning_alarm
--- ----------------------------
-DROP TABLE IF EXISTS `device_warning_alarm`;
-CREATE TABLE `device_warning_alarm`  (
-  `primaryKey` bigint UNSIGNED NOT NULL AUTO_INCREMENT,
-  `device_type` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `device_id` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `write_warning_code1` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `write_alarm_code1` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_warning_code1` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_warning_code2` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_alarm_code1` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_alarm_code2` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_alarm_code3` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_alarm_code4` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `read_alarm_code5` varchar(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
-  `create_time` datetime NOT NULL,
-  `update_time` datetime NULL DEFAULT NULL,
-  `deleted_time` datetime NULL DEFAULT NULL,
-  PRIMARY KEY (`primaryKey`) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci ROW_FORMAT = DYNAMIC;
-
--- ----------------------------
--- Records of device_warning_alarm
--- ----------------------------
-
--- ----------------------------
 -- Table structure for history_main_task
 -- ----------------------------
 DROP TABLE IF EXISTS `history_main_task`;

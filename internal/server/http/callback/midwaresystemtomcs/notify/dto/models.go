@@ -71,14 +71,6 @@ type ResponseData struct {
 	TaskStatus string `json:"taskStatus"`
 }
 
-type DeviceWarningAlarmDTO struct {
-	ReqCode    string                 `json:"reqCode"`
-	ReqTime    string                 `json:"reqTime"`
-	DeviceType string                 `json:"deviceType"`
-	DeviceID   string                 `json:"deviceId"`
-	Param      map[string]interface{} `json:"param"`
-}
-
 type LeaveRepairAreaDTO struct {
 	ReqCode           string             `json:"reqCode"`
 	ReqTime           string             `json:"reqTime"`

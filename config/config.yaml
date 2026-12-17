@@ -48,3 +48,8 @@ config:
   # 装载方向
   leftInput: 1
   rightInput: 2
+
+auth:
+  # 生产环境不要在此写密钥，请通过环境变量 POD2_JWT_SECRET 注入。
+  # 本地开发也可临时设置 POD2_JWT_SECRET，或仅在个人本地配置中填写。
+  jwtSecret: "EDPsC8A1L8McNpoX8Xxv6AE4XPbo5BE0ibY/XS3vrpq0DzMnOTKSasYxk6CjeFZB"

@@ -13,7 +13,9 @@ TRUNCATE TABLE history_roller_task;
 TRUNCATE TABLE history_tcs_task;
 TRUNCATE TABLE history_agv_task;
 TRUNCATE TABLE agv_idle_schedule_task;
-TRUNCATE TABLE device_warning_alarm;
+TRUNCATE TABLE alarm_record;
+TRUNCATE TABLE sys_user;
+TRUNCATE TABLE sys_audit_log;
 
 SET FOREIGN_KEY_CHECKS = 1;
 

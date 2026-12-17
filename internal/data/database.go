@@ -75,7 +75,7 @@ func open(connString string) (*gorm.DB, func(), error) {
 }
 
 func migration(db *gorm.DB) error {
-	return db.Set(`gorm:table_options`, "charset=utf8mb4").AutoMigrate(
+	if err := db.Set(`gorm:table_options`, "charset=utf8mb4").AutoMigrate(
 		//baseModel
 		&basemodel.Device{},
 		basemodel.Port{},
@@ -86,12 +86,11 @@ func migration(db *gorm.DB) error {
 		&basemodel.RollerStatus{},
 		&basemodel.BufferStatus{},
 		&basemodel.LifterStatus{},
-		&basemodel.DeviceWarningAlarm{},
-		&basemodel.AlarmInfo{},
+		&basemodel.AlarmRule{},
+		&basemodel.AlarmRecord{},
 		&basemodel.TimeLimit{},
 		&basemodel.RepairArea{},
 		&basemodel.SysUser{},
-		&basemodel.SysSession{},
 		&basemodel.SysAuditLog{},
 
 		// taskModel
@@ -105,5 +104,8 @@ func migration(db *gorm.DB) error {
 		&taskmodel.HistoryRollerTask{},
 		&taskmodel.HistoryTcsTask{},
 		&taskmodel.HistoryAgvTask{},
-	)
+	); err != nil {
+		return err
+	}
+	return seedAlarmRules(db)
 }
