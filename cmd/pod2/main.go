@@ -3,10 +3,13 @@ package main
 import (
 	"net/http"
 	_ "net/http/pprof"
+	"os"
+	"time"
 
 	"github.com/robfig/cron/v3"
 
 	webauth "pod2/internal/biz/webui/auth"
+	podmetrics "pod2/internal/pkg/metrics"
 	httpapi "pod2/internal/server/http"
 	podlog "pod2/log"
 )
@@ -24,6 +27,17 @@ func main() {
 		podlog.Logger.Fatalf("wire app failed: %v", err)
 	}
 	defer cleanup()
+
+	metricsAddr := os.Getenv("POD2_METRICS_ADDR")
+	if metricsAddr == "" {
+		metricsAddr = podmetrics.DefaultAddr
+	}
+	go func() {
+		podlog.Logger.Infof("metrics server listening on %s", metricsAddr)
+		if err := podmetrics.Serve(metricsAddr); err != nil {
+			podlog.Logger.Errorf("metrics server failed: %v", err)
+		}
+	}()
 
 	created, err := app.Auth.EnsureInitialAdmin()
 	if err != nil {
@@ -53,14 +67,26 @@ func runCron(app *App) {
 	c := cron.New(cron.WithChain(cron.DelayIfStillRunning(cron.DefaultLogger)))
 
 	// 分、时、月中哪一天：1–31、月、周：0–6
-	_, _ = c.AddFunc("0 23 * * 6", app.Cron.HistoricalTaskMigration)
+	_, _ = c.AddFunc("0 23 * * 6", trackJob("HistoricalTaskMigration", app.Cron.HistoricalTaskMigration))
 
-	_, _ = c.AddFunc("@every 10s", app.Cron.AgvIdleSchedule)
+	_, _ = c.AddFunc("@every 10s", trackJob("AgvIdleSchedule", app.Cron.AgvIdleSchedule))
 
-	_, _ = c.AddFunc("@every 5s", app.TaskHandler.RcsCancel)
+	_, _ = c.AddFunc("@every 5s", trackJob("RcsCancel", app.TaskHandler.RcsCancel))
 
-	_, _ = c.AddFunc("@every 10s", app.BountyPool.ClearBountyPool) // 每隔10秒，清除赏金池所有任务
+	_, _ = c.AddFunc("@every 10s", trackJob("ClearBountyPool", app.BountyPool.ClearBountyPool)) // 每隔10秒，清除赏金池所有任务
 
-	_, _ = c.AddFunc("@every 1h", app.Rcs.RecoverAgvPosition) //每隔1小时更改agv小车的位置，使agv自动调度
+	_, _ = c.AddFunc("@every 1h", trackJob("RecoverAgvPosition", app.Rcs.RecoverAgvPosition)) //每隔1小时更改agv小车的位置，使agv自动调度
 	c.Start()
+}
+
+func trackJob(name string, fn func()) func() {
+	return func() {
+		start := time.Now()
+		success := false
+		defer func() {
+			podmetrics.ObserveJob(name, start, success)
+		}()
+		fn()
+		success = true
+	}
 }

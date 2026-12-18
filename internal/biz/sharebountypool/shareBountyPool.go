@@ -16,6 +16,7 @@ import (
 	"pod2/internal/model/commonmodel"
 	"pod2/internal/model/redismodel"
 	"pod2/internal/model/taskmodel"
+	podmetrics "pod2/internal/pkg/metrics"
 	"pod2/log"
 	"pod2/utils/errmsg"
 )
@@ -110,6 +111,7 @@ func (svc *Service) WorkerFindTask() {
 
 	go func() {
 		for {
+			start := time.Now()
 			BountyPoolByRedis, err := svc.bountyRepo.GetAllBountyMissions(context.Background())
 			if err != nil {
 				log.Logger.Errorf("Failed to obtain the task: %v", err)
@@ -119,6 +121,7 @@ func (svc *Service) WorkerFindTask() {
 				svc.MainTaskSearchWorker(bountyTask)
 			}
 
+			podmetrics.ObserveJob("WorkerFindTask", start, err == nil)
 			time.Sleep(1 * time.Second)
 		}
 	}()

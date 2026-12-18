@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"pod2/global"
+	podmetrics "pod2/internal/pkg/metrics"
 	"pod2/log"
 )
 
@@ -39,6 +40,7 @@ func (svc *Service) MonitorHeartbeat() {
 	}
 
 	for {
+		start := time.Now()
 		MidwareHeartbeatMap.Range(func(key, value interface{}) bool {
 			deviceTypeAndName := key.(string)
 			lastTime := value.(time.Time)
@@ -96,6 +98,7 @@ func (svc *Service) MonitorHeartbeat() {
 			return true
 		})
 
+		podmetrics.ObserveJob("MonitorHeartbeat", start, true)
 		// 等待一段时间后再次检查
 		time.Sleep(10 * time.Second)
 	}
@@ -126,6 +129,7 @@ func (svc *Service) MonitorDeviceHeartbeat() {
 	}
 
 	for {
+		start := time.Now()
 		DeviceHeartbeatMap.Range(func(key, value interface{}) bool {
 			deviceTypeAndName := key.(string)
 			lastTime := value.(time.Time)
@@ -183,6 +187,7 @@ func (svc *Service) MonitorDeviceHeartbeat() {
 			return true
 		})
 
+		podmetrics.ObserveJob("MonitorDeviceHeartbeat", start, true)
 		// 等待一段时间后再次检查
 		time.Sleep(10 * time.Second)
 	}

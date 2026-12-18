@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -14,15 +15,16 @@ var (
 	AppMode  string
 	HTTPPort string
 
-	Db        string
-	DbHost    string
-	DbPort    string
-	DbUser    string
-	DbPass    string
-	DbName    string
-	RedisHost string
-	RedisPort string
-	JwtSecret string
+	Db            string
+	DbHost        string
+	DbPort        string
+	DbUser        string
+	DbPass        string
+	DbName        string
+	SlowThreshold time.Duration
+	RedisHost     string
+	RedisPort     string
+	JwtSecret     string
 
 	UseUUID   string
 	DbCharset string
@@ -64,16 +66,17 @@ type serverConfig struct {
 }
 
 type databaseConfig struct {
-	Db         string `yaml:"db"`
-	DbHost     string `yaml:"dbHost"`
-	DbPort     string `yaml:"dbPort"`
-	DbUser     string `yaml:"dbUser"`
-	DbPassWord string `yaml:"dbPassword"`
-	DbName     string `yaml:"dbName"`
-	RedisHost  string `yaml:"redisHost"`
-	RedisPort  string `yaml:"redisPort"`
-	UseUUID    string `yaml:"useUUID"`
-	DbCharset  string `yaml:"dbCharset"`
+	Db            string `yaml:"db"`
+	DbHost        string `yaml:"dbHost"`
+	DbPort        string `yaml:"dbPort"`
+	DbUser        string `yaml:"dbUser"`
+	DbPassWord    string `yaml:"dbPassword"`
+	DbName        string `yaml:"dbName"`
+	SlowThreshold string `yaml:"slowThreshold"`
+	RedisHost     string `yaml:"redisHost"`
+	RedisPort     string `yaml:"redisPort"`
+	UseUUID       string `yaml:"useUUID"`
+	DbCharset     string `yaml:"dbCharset"`
 }
 
 type globalConfig struct {
@@ -153,6 +156,12 @@ func init() {
 	DbUser = cfg.Database.DbUser
 	DbPass = cfg.Database.DbPassWord
 	DbName = cfg.Database.DbName
+	SlowThreshold = 200 * time.Millisecond
+	if cfg.Database.SlowThreshold != "" {
+		if duration, err := time.ParseDuration(cfg.Database.SlowThreshold); err == nil && duration > 0 {
+			SlowThreshold = duration
+		}
+	}
 	RedisHost = cfg.Database.RedisHost
 	RedisPort = cfg.Database.RedisPort
 	JwtSecret = loadJwtSecret(cfg.Auth.JwtSecret)

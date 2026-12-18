@@ -11,6 +11,7 @@ database:
   dbUser: root
   dbPassword: "123456"
   dbName: pod2
+  slowThreshold: "200ms"
   redisHost: 127.0.0.1
   # redisHost: redis
   redisPort: "6379"

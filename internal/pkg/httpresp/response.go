@@ -7,9 +7,9 @@ import (
 	"strconv"
 
 	"github.com/gin-gonic/gin"
-	"github.com/sirupsen/logrus"
 
 	"pod2/internal/pkg/apperr"
+	"pod2/internal/pkg/requestid"
 	"pod2/log"
 )
 
@@ -44,11 +44,8 @@ func Error(c *gin.Context, err error) {
 	}
 
 	if appErr.Cause != nil {
-		log.WebLogger.WithFields(logrus.Fields{
-			"code":   appErr.Code,
-			"reason": appErr.Reason,
-			"path":   c.FullPath(),
-		}).Error(appErr.Cause)
+		log.WebLogger.Errorf("request_id=%s code=%d reason=%s path=%s error=%v",
+			requestid.FromContext(c.Request.Context()), appErr.Code, appErr.Reason, c.FullPath(), appErr.Cause)
 	}
 
 	c.JSON(appErr.HTTPStatus, Response{

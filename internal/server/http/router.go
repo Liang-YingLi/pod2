@@ -3,6 +3,7 @@ package httpapi
 import (
 	webauth "pod2/internal/biz/webui/auth"
 	"pod2/internal/pkg/httpresp"
+	podmetrics "pod2/internal/pkg/metrics"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/manual"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/notify"
 	"pod2/internal/server/http/callback/midwaresystemtomcs/plc"
@@ -32,6 +33,9 @@ type RouterDeps struct {
 func InitRouter(deps RouterDeps) {
 	gin.SetMode(utils.AppMode)
 	r := gin.Default()
+	r.Use(middleware.RequestID())
+	r.Use(podmetrics.GinMiddleware())
+	r.Use(middleware.AccessLog())
 	r.Use(middleware.ToMcsRequestLog())
 
 	//////////////////////////////// 接收到RCS通知的AGV状态 ////////////////////////////////

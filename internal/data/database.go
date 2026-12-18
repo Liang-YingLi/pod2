@@ -6,9 +6,9 @@ import (
 
 	"pod2/internal/model/basemodel"
 	"pod2/internal/model/taskmodel"
+	podmetrics "pod2/internal/pkg/metrics"
 	"pod2/utils"
 
-	"github.com/gin-gonic/gin"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -37,12 +37,11 @@ func Database(connString string) {
 }
 
 func open(connString string) (*gorm.DB, func(), error) {
-	var ormLogger logger.Interface
-	if gin.Mode() == "debug" {
-		ormLogger = logger.Default.LogMode(logger.Info)
-	} else {
-		ormLogger = logger.Default
+	gormLogLevel := logger.Warn
+	if strings.EqualFold(utils.AppMode, "debug") {
+		gormLogLevel = logger.Info
 	}
+	ormLogger := newGormLogger(gormLogLevel, utils.SlowThreshold)
 
 	db, err := gorm.Open(mysql.New(mysql.Config{
 		DSN:                       connString, // DSN data source name
@@ -65,6 +64,7 @@ func open(connString string) (*gorm.DB, func(), error) {
 	sqlDB.SetMaxIdleConns(20)
 	sqlDB.SetMaxOpenConns(100)
 	sqlDB.SetConnMaxLifetime(time.Second * 30)
+	podmetrics.RegisterDBStats(sqlDB)
 
 	if err := migration(db); err != nil {
 		_ = sqlDB.Close()
