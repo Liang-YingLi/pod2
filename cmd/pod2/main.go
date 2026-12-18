@@ -67,7 +67,7 @@ func runCron(app *App) {
 	c := cron.New(cron.WithChain(cron.DelayIfStillRunning(cron.DefaultLogger)))
 
 	// 分、时、月中哪一天：1–31、月、周：0–6
-	_, _ = c.AddFunc("0 23 * * 6", trackJob("HistoricalTaskMigration", app.Cron.HistoricalTaskMigration))
+	_, _ = c.AddFunc("0 * * * *", trackJob("HistoricalTaskMigration", app.Cron.HistoricalTaskMigration))
 
 	_, _ = c.AddFunc("@every 10s", trackJob("AgvIdleSchedule", app.Cron.AgvIdleSchedule))
 
