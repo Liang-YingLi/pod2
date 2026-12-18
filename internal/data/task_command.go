@@ -35,7 +35,7 @@ func (s *SubtaskCommit) CommitGeneratedSubtasks(ctx context.Context, input repo.
 		if err := createTcsTask(tx, input.Tcs); err != nil {
 			return &repo.SubtaskPersistError{Stage: repo.SubtaskStageTcs, TaskID: input.Tcs.TcsTaskID, Err: err}
 		}
-		result, err := fire(tx, taskfsm.MainMachine(), input.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
+		result, err := fire(tx, taskfsm.EntityMain, input.MainTaskID, taskfsm.EvSubtasksGenerated, map[string]interface{}{
 			"agv_task_id":    input.Agv.AgvTaskID,
 			"roller_task_id": input.Roller.RollerTaskID,
 			"tcs_task_id":    input.Tcs.TcsTaskID,

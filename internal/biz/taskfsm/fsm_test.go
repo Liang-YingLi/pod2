@@ -41,7 +41,7 @@ func TestMainMachineTransitions(t *testing.T) {
 		{"Raw", EvDockingCompleted, "", false},
 	}
 	for _, tc := range cases {
-		got, ok := mainMachine.Next(tc.from, tc.event)
+		got, ok := Next(EntityMain, tc.from, tc.event)
 		if ok != tc.ok || got != tc.want {
 			t.Errorf("main Next(%q, %q) = (%q, %v), want (%q, %v)", tc.from, tc.event, got, ok, tc.want, tc.ok)
 		}
@@ -49,8 +49,8 @@ func TestMainMachineTransitions(t *testing.T) {
 }
 
 func TestFrontEndCancelAllowedFromEveryStateExceptDocking(t *testing.T) {
-	for _, state := range mainMachine.States {
-		to, ok := mainMachine.Next(state, EvFrontEndCancel)
+	for _, state := range mainStates {
+		to, ok := Next(EntityMain, state, EvFrontEndCancel)
 		if state == "Docking" {
 			if ok {
 				t.Errorf("front-end cancel must not be allowed from Docking, got %q", to)
@@ -81,11 +81,11 @@ func TestAgvMachineTransitions(t *testing.T) {
 		{"AgvContinue", EvContinueCompleted, "Finished", true},
 		{"Finished", EvCancelled, "Failed", true},
 		{"Failed", EvAbortedFinished, "Finished", true},
-		{"", EvCancelled, "Failed", true}, // legacy empty status is still cancellable
+		{"", EvCancelled, "Failed", true}, // 旧数据中的空状态仍可取消
 		{"Finished", EvArrivedAtPort, "", false},
 	}
 	for _, tc := range cases {
-		got, ok := agvMachine.Next(tc.from, tc.event)
+		got, ok := Next(EntityAgv, tc.from, tc.event)
 		if ok != tc.ok || got != tc.want {
 			t.Errorf("agv Next(%q, %q) = (%q, %v), want (%q, %v)", tc.from, tc.event, got, ok, tc.want, tc.ok)
 		}
@@ -93,7 +93,7 @@ func TestAgvMachineTransitions(t *testing.T) {
 }
 
 func TestRollerAndTcsMachinesShareRules(t *testing.T) {
-	for name, m := range map[string]*Machine{"roller": rollerMachine, "tcs": tcsMachine} {
+	for name, entity := range map[string]Entity{"roller": EntityRoller, "tcs": EntityTcs} {
 		cases := []struct {
 			from  string
 			event Event
@@ -110,7 +110,7 @@ func TestRollerAndTcsMachinesShareRules(t *testing.T) {
 			{"Finished", EvDockingStarted, "", false},
 		}
 		for _, tc := range cases {
-			got, ok := m.Next(tc.from, tc.event)
+			got, ok := Next(entity, tc.from, tc.event)
 			if ok != tc.ok || got != tc.want {
 				t.Errorf("%s Next(%q, %q) = (%q, %v), want (%q, %v)", name, tc.from, tc.event, got, ok, tc.want, tc.ok)
 			}
@@ -118,42 +118,41 @@ func TestRollerAndTcsMachinesShareRules(t *testing.T) {
 	}
 }
 
-func TestMachinesAreSelfConsistent(t *testing.T) {
-	machines := []*Machine{mainMachine, agvMachine, rollerMachine, tcsMachine}
-	for _, m := range machines {
-		if m.Initial == "" {
-			t.Errorf("%s: missing initial state", m.Entity)
-		}
-		states := map[string]bool{}
-		for _, s := range m.States {
-			if states[s] {
-				t.Errorf("%s: duplicate state %q", m.Entity, s)
+func TestTransitionStatesAreKnown(t *testing.T) {
+	tables := []struct {
+		name   string
+		rules  map[Event]transitionRule
+		states []string
+	}{
+		{"main", mainTransitions, mainStates},
+		{"agv", agvTransitions, agvStates},
+		{"device", deviceTransitions, deviceStates},
+	}
+	for _, table := range tables {
+		states := make(map[string]bool, len(table.states))
+		for _, state := range table.states {
+			if states[state] {
+				t.Errorf("%s: duplicate state %q", table.name, state)
 			}
-			states[s] = true
+			states[state] = true
 		}
-		if !states[m.Initial] {
-			t.Errorf("%s: initial state %q not in states", m.Entity, m.Initial)
-		}
-		seen := map[string]bool{}
-		for _, tr := range m.Transitions {
-			key := tr.From + "\x00" + string(tr.Event)
-			if seen[key] {
-				t.Errorf("%s: duplicate transition (%q, %q)", m.Entity, tr.From, tr.Event)
+		for event, rule := range table.rules {
+			if len(rule.from) == 0 {
+				t.Errorf("%s: rule %q has no from states", table.name, event)
 			}
-			seen[key] = true
-			if !states[tr.From] {
-				t.Errorf("%s: transition from unknown state %q", m.Entity, tr.From)
+			for _, from := range rule.from {
+				if !states[from] {
+					t.Errorf("%s: transition from unknown state %q", table.name, from)
+				}
 			}
-			if !states[tr.To] {
-				t.Errorf("%s: transition to unknown state %q", m.Entity, tr.To)
+			if !states[rule.to] {
+				t.Errorf("%s: transition to unknown state %q", table.name, rule.to)
 			}
 		}
 	}
 }
 
-// TestNoDirectTaskStatusWrites is the enforcement gate: lifecycle statuses of
-// the four task tables can only be written from the taskfsm package. Composite
-// literals of read-only task DTOs are not database writes and are ignored.
+// 除 taskfsm 外，业务代码不能直接写四个任务的生命周期状态字段。
 func TestNoDirectTaskStatusWrites(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	if err != nil {
@@ -233,9 +232,7 @@ func TestNoDirectTaskStatusWrites(t *testing.T) {
 	}
 }
 
-// TestTaskDaoUpdatesOmitStatusFields ensures the generic whole-model task
-// updates cannot overwrite lifecycle status, and that the old status-only
-// update helpers stay deleted.
+// 通用整行更新必须跳过状态字段，旧的仅更新状态方法不能复活。
 func TestTaskDaoUpdatesOmitStatusFields(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	if err != nil {

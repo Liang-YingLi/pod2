@@ -64,8 +64,7 @@ func (tcstaskdao *Tcstaskdao) GetMainTaskIDByTaskID(taskID string) (string, erro
 func (tcstaskdao *Tcstaskdao) UpdateTcsTaskTODB(tcsTask taskmodel.TcsTask) error {
 	tcsTask.UpdateTime = time.Now()
 	log.Logger.Infof("The task information passed in:%#v", tcsTask)
-	// PortTaskStatus is the managed lifecycle field and is only written by
-	// taskfsm. TaskStatus is raw device status and remains updatable here.
+	// PortTaskStatus 由状态机维护；TaskStatus 是设备原始状态，允许在这里更新。
 	if err := tcstaskdao.DB.Model(&tcsTask).Where("tcs_task_id = ?", tcsTask.TcsTaskID).Omit("PortTaskStatus").Updates(tcsTask).Error; err != nil {
 		return err
 	}
@@ -73,8 +72,7 @@ func (tcstaskdao *Tcstaskdao) UpdateTcsTaskTODB(tcsTask taskmodel.TcsTask) error
 	return nil
 }
 
-// UpdateTcsDeviceTaskStatus updates the raw status reported by the device.
-// This is not the managed lifecycle status (PortTaskStatus).
+// UpdateTcsDeviceTaskStatus 更新设备上报的原始状态，不涉及生命周期状态。
 func (tcstaskdao *Tcstaskdao) UpdateTcsDeviceTaskStatus(tcsTaskID, taskStatus string) error {
 	if err := tcstaskdao.DB.Model(&taskmodel.TcsTask{}).
 		Where("tcs_task_id = ?", tcsTaskID).
@@ -85,8 +83,7 @@ func (tcstaskdao *Tcstaskdao) UpdateTcsDeviceTaskStatus(tcsTaskID, taskStatus st
 	return nil
 }
 
-// UpdateTcsFinishFloors updates only per-floor completion progress. It must
-// not touch raw device status or lifecycle status.
+// UpdateTcsFinishFloors 只更新层完成进度，不碰设备状态和生命周期状态。
 func (tcstaskdao *Tcstaskdao) UpdateTcsFinishFloors(tcsTaskID string, floors taskmodel.FinishFloors) error {
 	if err := tcstaskdao.DB.Model(&taskmodel.TcsTask{}).
 		Where("tcs_task_id = ?", tcsTaskID).

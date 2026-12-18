@@ -25,7 +25,7 @@ func (s *AgvTransition) AdvanceAgvTask(ctx context.Context, agvTask taskmodel.Ag
 	var result taskfsm.Result
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		result, err = fire(tx, taskfsm.AgvMachine(), agvTask.AgvTaskID, event, fields)
+		result, err = fire(tx, taskfsm.EntityAgv, agvTask.AgvTaskID, event, fields)
 		if err != nil {
 			return err
 		}

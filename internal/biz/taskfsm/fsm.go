@@ -1,3 +1,4 @@
+// Package taskfsm 定义主任务、AGV、Roller、TCS 的状态迁移规则。
 package taskfsm
 
 import (
@@ -43,64 +44,51 @@ const (
 	EvAllFloorsFinished           Event = "AllFloorsFinished"
 )
 
-// Transition is one edge in a machine. The same (From, Event) pair may only
-// appear once in a machine.
-type Transition struct {
-	From  string
-	Event Event
-	To    string
-}
+type Entity int
 
-// Machine describes all legal lifecycle transitions of one task table.
-type Machine struct {
-	Entity      string
-	Table       string
-	IDField     string
-	StatusField string
-	Initial     string
-	States      []string
-	Transitions []Transition
-	lookup      map[string]string
-}
+const (
+	EntityMain Entity = iota
+	EntityAgv
+	EntityRoller
+	EntityTcs
+)
 
-func newMachine(entity, table, idField, statusField, initial string, states []string) *Machine {
-	m := &Machine{
-		Entity:      entity,
-		Table:       table,
-		IDField:     idField,
-		StatusField: statusField,
-		Initial:     initial,
-		States:      states,
-		lookup:      map[string]string{},
-	}
-	return m
-}
-
-func (m *Machine) add(event Event, to string, from ...string) {
-	for _, f := range from {
-		m.Transitions = append(m.Transitions, Transition{From: f, Event: event, To: to})
-		m.lookup[f+"\x00"+string(event)] = to
+func (e Entity) String() string {
+	switch e {
+	case EntityMain:
+		return "main_task"
+	case EntityAgv:
+		return "agv_task"
+	case EntityRoller:
+		return "roller"
+	case EntityTcs:
+		return "tcs"
+	default:
+		return ""
 	}
 }
 
-// Next returns the target state for from+event, if the transition exists.
-func (m *Machine) Next(from string, event Event) (string, bool) {
-	to, ok := m.lookup[from+"\x00"+string(event)]
-	return to, ok
+type Result struct {
+	Entity   string
+	TaskID   string
+	Event    Event
+	From     string
+	To       string
+	Applied  bool
+	Ignored  bool
+	Conflict bool
 }
 
-func allExcept(states []string, excluded ...string) []string {
-	skip := make(map[string]bool, len(excluded))
-	for _, e := range excluded {
-		skip[e] = true
-	}
-	out := make([]string, 0, len(states))
-	for _, s := range states {
-		if !skip[s] {
-			out = append(out, s)
-		}
-	}
-	return out
+type StateMachine interface {
+	FireMain(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
+	FireAgv(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
+	FireRoller(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
+	FireTcs(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
+}
+
+type transitionRule struct {
+	from []string
+	to   string
 }
 
 var mainStates = []string{
@@ -126,7 +114,7 @@ var mainStates = []string{
 }
 
 var agvStates = []string{
-	"", // legacy status written by the removed SyncAgvTaskStatus path
+	"", // 旧数据中可能存在的空状态
 	taskstatus.AgvMoving,
 	taskstatus.AgvArrived,
 	taskstatus.AgvContinue,
@@ -145,131 +133,119 @@ var deviceStates = []string{
 	taskstatus.Failed,
 }
 
-func buildMainMachine() *Machine {
-	m := newMachine("main_task", "main_task", "main_task_id", "status", taskstatus.Raw, mainStates)
-	m.add(EvDispatch, taskstatus.AgvDispatched, taskstatus.Raw)
-	m.add(EvDispatchRollback, taskstatus.Raw, taskstatus.AgvDispatched)
-	m.add(EvSubtasksGenerated, taskstatus.AgvMoving, taskstatus.AgvDispatched)
-	m.add(EvSubtaskCreateFailed, taskstatus.FailCreateSubTasks, taskstatus.AgvDispatched, taskstatus.AgvArrived)
-	m.add(EvSubtaskCreateFailedResolved, taskstatus.Failed, taskstatus.FailCreateSubTasks)
-	m.add(EvDispatchTimeout, taskstatus.Failed, taskstatus.Raw, taskstatus.AgvDispatched)
-	m.add(EvAgvArrived, taskstatus.AgvArrived, taskstatus.AgvMoving)
-	// The timeout branch in AutoTaskCancel is intentionally last-writer-wins in
-	// the existing system: a concurrent AGV arrival accepted before timeout
-	// handling finishes is still overwritten to Failed. Preserve that
-	// observable behavior (covered by the regression race tests).
-	m.add(EvAgvMovingTimeout, taskstatus.Failed, allExcept(mainStates)...)
-	m.add(EvRcsTaskCancelled, taskstatus.MaintaskRCSCancel,
-		allExcept(mainStates, taskstatus.Failed, taskstatus.MainTaskFinished, taskstatus.MaintaskRCSCancel, taskstatus.MainTaskFrontCancel)...)
-	m.add(EvFrontEndCancel, taskstatus.MainTaskFrontCancel,
-		allExcept(mainStates, taskstatus.Docking, taskstatus.MainTaskFrontCancel)...)
-	m.add(EvDockingStarted, taskstatus.Docking, taskstatus.AgvArrived)
-	m.add(EvDeviceOffline, taskstatus.AgvArrivedButDeviceOffline, taskstatus.AgvArrived)
-	m.add(EvDemandMismatch, taskstatus.DemandChangeAndFloorsMismatching, taskstatus.AgvArrived)
-	m.add(EvDockingTimeout, taskstatus.DockingTimeOut, taskstatus.AgvArrived, taskstatus.Docking)
-	m.add(EvDockingTimeoutRaceFinished, taskstatus.MainTaskFinished, taskstatus.DockingTimeOut)
-	m.add(EvDockingCompleted, taskstatus.DockingCompleted, taskstatus.Docking)
-	m.add(EvLifterAbortFinished, taskstatus.MainTaskFinished, taskstatus.Docking)
-	m.add(EvContinue, taskstatus.AgvContinue, taskstatus.DockingCompleted)
-	m.add(EvMoveToRepair, taskstatus.AgvMovingToRepair, taskstatus.DockingCompleted)
-	m.add(EvContinueCompleted, taskstatus.MainTaskFinished, taskstatus.AgvContinue)
-	m.add(EvArrivedInRepair, taskstatus.AgvArrivedInRepair, taskstatus.AgvMovingToRepair)
-	m.add(EvLeaveRepair, taskstatus.AgvContinue, taskstatus.AgvArrivedInRepair)
-	m.add(EvAbnormalCleanup, taskstatus.Failed,
-		taskstatus.MainTaskDemandCancel,
-		taskstatus.DemandChangeAndFloorsMismatching,
-		taskstatus.AgvArrivedButDeviceOffline,
-	)
-	m.add(EvRcsCancelResolvedFailed, taskstatus.Failed, taskstatus.MaintaskRCSCancel)
-	m.add(EvRcsCancelRaceFinished, taskstatus.MainTaskFinished, taskstatus.MaintaskRCSCancel)
-	m.add(EvManualRecover, taskstatus.Failed, taskstatus.DockingTimeOut)
-	m.add(EvCancelCompleted, taskstatus.Failed, taskstatus.MainTaskFrontCancel)
-	return m
-}
-
-func buildAgvMachine() *Machine {
-	m := newMachine("agv_task", "agv_task", "agv_task_id", "task_status", taskstatus.AgvMoving, agvStates)
-	m.add(EvArrivedAtPort, taskstatus.AgvArrived, taskstatus.AgvMoving)
-	m.add(EvContinue, taskstatus.AgvContinue, taskstatus.AgvArrived)
-	m.add(EvMoveToRepair, taskstatus.AgvMovingToRepair, taskstatus.AgvArrived)
-	m.add(EvArrivedInRepair, taskstatus.AgvArrivedInRepair, taskstatus.AgvMovingToRepair)
-	m.add(EvLeaveRepair, taskstatus.AgvContinue, taskstatus.AgvArrivedInRepair)
-	m.add(EvContinueCompleted, taskstatus.MainTaskFinished, taskstatus.AgvContinue)
-	m.add(EvCancelled, taskstatus.Failed, allExcept(agvStates, taskstatus.Failed)...)
-	m.add(EvAbortedFinished, taskstatus.MainTaskFinished, allExcept(agvStates, taskstatus.MainTaskFinished)...)
-	return m
-}
-
-func buildDeviceMachine(entity, statusField string) *Machine {
-	m := newMachine(entity, entity+"_task", entity+"_task_id", statusField, taskstatus.DeviceTaskStatus4Ready, deviceStates)
-	m.add(EvDockingStarted, taskstatus.Docking, taskstatus.DeviceTaskStatus4Ready)
-	// Device callbacks are not guarded by the current lifecycle status: a late
-	// duplicate callback after Finished/Failed still sets DockingCompleted.
-	m.add(EvAllFloorsFinished, taskstatus.DockingCompleted, allExcept(deviceStates)...)
-	m.add(EvContinueCompleted, taskstatus.DeviceTaskStatus4Finished, allExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished)...)
-	m.add(EvAbortedFinished, taskstatus.DeviceTaskStatus4Finished, allExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished)...)
-	m.add(EvCancelled, taskstatus.Failed, allExcept(deviceStates, taskstatus.Failed)...)
-	return m
-}
-
 var (
-	mainMachine   = buildMainMachine()
-	agvMachine    = buildAgvMachine()
-	rollerMachine = buildDeviceMachine("roller", "roller_task_status")
-	tcsMachine    = buildDeviceMachine("tcs", "port_task_status")
+	mainTransitions = map[Event]transitionRule{
+		EvDispatch:                    {from: []string{taskstatus.Raw}, to: taskstatus.AgvDispatched},
+		EvDispatchRollback:            {from: []string{taskstatus.AgvDispatched}, to: taskstatus.Raw},
+		EvSubtasksGenerated:           {from: []string{taskstatus.AgvDispatched}, to: taskstatus.AgvMoving},
+		EvSubtaskCreateFailed:         {from: []string{taskstatus.AgvDispatched, taskstatus.AgvArrived}, to: taskstatus.FailCreateSubTasks},
+		EvSubtaskCreateFailedResolved: {from: []string{taskstatus.FailCreateSubTasks}, to: taskstatus.Failed},
+		EvDispatchTimeout:             {from: []string{taskstatus.Raw, taskstatus.AgvDispatched}, to: taskstatus.Failed},
+		EvAgvArrived:                  {from: []string{taskstatus.AgvMoving}, to: taskstatus.AgvArrived},
+		EvAgvMovingTimeout:            {from: mainStates, to: taskstatus.Failed},
+		EvRcsTaskCancelled: {
+			from: statesExcept(mainStates, taskstatus.Failed, taskstatus.MainTaskFinished, taskstatus.MaintaskRCSCancel, taskstatus.MainTaskFrontCancel),
+			to:   taskstatus.MaintaskRCSCancel,
+		},
+		EvFrontEndCancel: {
+			from: statesExcept(mainStates, taskstatus.Docking, taskstatus.MainTaskFrontCancel),
+			to:   taskstatus.MainTaskFrontCancel,
+		},
+		EvDockingStarted:             {from: []string{taskstatus.AgvArrived}, to: taskstatus.Docking},
+		EvDeviceOffline:              {from: []string{taskstatus.AgvArrived}, to: taskstatus.AgvArrivedButDeviceOffline},
+		EvDemandMismatch:             {from: []string{taskstatus.AgvArrived}, to: taskstatus.DemandChangeAndFloorsMismatching},
+		EvDockingTimeout:             {from: []string{taskstatus.AgvArrived, taskstatus.Docking}, to: taskstatus.DockingTimeOut},
+		EvDockingTimeoutRaceFinished: {from: []string{taskstatus.DockingTimeOut}, to: taskstatus.MainTaskFinished},
+		EvDockingCompleted:           {from: []string{taskstatus.Docking}, to: taskstatus.DockingCompleted},
+		EvLifterAbortFinished:        {from: []string{taskstatus.Docking}, to: taskstatus.MainTaskFinished},
+		EvContinue:                   {from: []string{taskstatus.DockingCompleted}, to: taskstatus.AgvContinue},
+		EvMoveToRepair:               {from: []string{taskstatus.DockingCompleted}, to: taskstatus.AgvMovingToRepair},
+		EvContinueCompleted:          {from: []string{taskstatus.AgvContinue}, to: taskstatus.MainTaskFinished},
+		EvArrivedInRepair:            {from: []string{taskstatus.AgvMovingToRepair}, to: taskstatus.AgvArrivedInRepair},
+		EvLeaveRepair:                {from: []string{taskstatus.AgvArrivedInRepair}, to: taskstatus.AgvContinue},
+		EvAbnormalCleanup: {
+			from: []string{taskstatus.MainTaskDemandCancel, taskstatus.DemandChangeAndFloorsMismatching, taskstatus.AgvArrivedButDeviceOffline},
+			to:   taskstatus.Failed,
+		},
+		EvRcsCancelResolvedFailed: {from: []string{taskstatus.MaintaskRCSCancel}, to: taskstatus.Failed},
+		EvRcsCancelRaceFinished:   {from: []string{taskstatus.MaintaskRCSCancel}, to: taskstatus.MainTaskFinished},
+		EvManualRecover:           {from: []string{taskstatus.DockingTimeOut}, to: taskstatus.Failed},
+		EvCancelCompleted:         {from: []string{taskstatus.MainTaskFrontCancel}, to: taskstatus.Failed},
+	}
+
+	agvTransitions = map[Event]transitionRule{
+		EvArrivedAtPort:     {from: []string{taskstatus.AgvMoving}, to: taskstatus.AgvArrived},
+		EvContinue:          {from: []string{taskstatus.AgvArrived}, to: taskstatus.AgvContinue},
+		EvMoveToRepair:      {from: []string{taskstatus.AgvArrived}, to: taskstatus.AgvMovingToRepair},
+		EvArrivedInRepair:   {from: []string{taskstatus.AgvMovingToRepair}, to: taskstatus.AgvArrivedInRepair},
+		EvLeaveRepair:       {from: []string{taskstatus.AgvArrivedInRepair}, to: taskstatus.AgvContinue},
+		EvContinueCompleted: {from: []string{taskstatus.AgvContinue}, to: taskstatus.MainTaskFinished},
+		EvCancelled:         {from: statesExcept(agvStates, taskstatus.Failed), to: taskstatus.Failed},
+		EvAbortedFinished:   {from: statesExcept(agvStates, taskstatus.MainTaskFinished), to: taskstatus.MainTaskFinished},
+	}
+
+	deviceTransitions = map[Event]transitionRule{
+		EvDockingStarted:    {from: []string{taskstatus.DeviceTaskStatus4Ready}, to: taskstatus.Docking},
+		EvAllFloorsFinished: {from: deviceStates, to: taskstatus.DockingCompleted},
+		EvContinueCompleted: {from: statesExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished), to: taskstatus.DeviceTaskStatus4Finished},
+		EvAbortedFinished:   {from: statesExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished), to: taskstatus.DeviceTaskStatus4Finished},
+		EvCancelled:         {from: statesExcept(deviceStates, taskstatus.Failed), to: taskstatus.Failed},
+	}
+
+	transitionTables = map[Entity]map[Event]transitionRule{
+		EntityMain:   mainTransitions,
+		EntityAgv:    agvTransitions,
+		EntityRoller: deviceTransitions,
+		EntityTcs:    deviceTransitions,
+	}
+
+	// 任务已经处于这些事件的终态时，重复事件按成功处理。
+	ignoredNoopTargets = map[Event]string{
+		EvCancelled:         taskstatus.Failed,
+		EvAbortedFinished:   taskstatus.DeviceTaskStatus4Finished,
+		EvContinueCompleted: taskstatus.DeviceTaskStatus4Finished,
+	}
 )
 
-func MainMachine() *Machine {
-	return mainMachine
-}
-
-func AgvMachine() *Machine {
-	return agvMachine
-}
-
-func RollerMachine() *Machine {
-	return rollerMachine
-}
-
-func TcsMachine() *Machine {
-	return tcsMachine
-}
-
-type StateMachine interface {
-	FireMain(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
-	FireAgv(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
-	FireRoller(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
-	FireTcs(ctx context.Context, id string, event Event, fields map[string]interface{}) (Result, error)
-}
-
-type Result struct {
-	Entity   string
-	TaskID   string
-	Event    Event
-	From     string
-	To       string
-	Applied  bool
-	Ignored  bool
-	Conflict bool
-}
-
-// IsIgnoredNoop reports whether a rejected transition is just an idempotent
-// no-op (the entity is already in the terminal state the event would write).
-// Other rejected transitions are real failures and must not be treated as
-// success by callers.
-func IsIgnoredNoop(event Event, from string) bool {
-	switch event {
-	case EvCancelled:
-		return from == taskstatus.Failed
-	case EvAbortedFinished, EvContinueCompleted:
-		return from == taskstatus.DeviceTaskStatus4Finished
+func statesExcept(states []string, excluded ...string) []string {
+	skip := make(map[string]bool, len(excluded))
+	for _, state := range excluded {
+		skip[state] = true
 	}
-	return false
+	result := make([]string, 0, len(states))
+	for _, state := range states {
+		if !skip[state] {
+			result = append(result, state)
+		}
+	}
+	return result
 }
 
-// ApplyMain updates an in-memory task copy after a successful FireMain. It is
-// the sanctioned way for a caller to keep local status reads in sync without
-// writing the status field directly.
+// Next 查询某个状态下收到事件后的目标状态。
+func Next(entity Entity, from string, event Event) (string, bool) {
+	rule, ok := transitionTables[entity][event]
+	if !ok {
+		return "", false
+	}
+	for _, state := range rule.from {
+		if state == from {
+			return rule.to, true
+		}
+	}
+	return "", false
+}
+
+// IsIgnoredNoop 判断被拒绝的迁移是否属于幂等空操作（任务已经处于终态）。
+func IsIgnoredNoop(event Event, from string) bool {
+	target, ok := ignoredNoopTargets[event]
+	return ok && from == target
+}
+
+// Succeeded 表示迁移已经生效，或重复事件命中了终态空操作。
+func (r Result) Succeeded(event Event) bool {
+	return r.Applied || (r.Ignored && IsIgnoredNoop(event, r.From))
+}
+
 func (r Result) ApplyMain(task *taskmodel.MainTask) {
 	if r.Applied {
 		task.Status = r.To

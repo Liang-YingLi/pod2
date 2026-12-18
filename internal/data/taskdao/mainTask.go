@@ -203,8 +203,7 @@ func (maintaskdao *Maintaskdao) GetMainTasksByPortIDForUpdate(portID string) ([]
 // UpdateMainTaskTODB 通过主任务id更新，而非id
 func (maintaskdao *Maintaskdao) UpdateMainTaskTODB(mainTask taskmodel.MainTask) error {
 	mainTask.UpdateTime = time.Now()
-	// Lifecycle status is owned by taskfsm.FireMain; generic field updates
-	// must never overwrite it from a stale snapshot.
+	// 生命周期状态由 taskfsm.FireMain 维护，这里更新其他字段时不能覆盖状态。
 	if err := maintaskdao.DB.Model(&mainTask).Where("main_task_id = ?", mainTask.MainTaskID).Omit("Status").Updates(mainTask).Error; err != nil {
 		return err
 	}

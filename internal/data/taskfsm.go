@@ -17,88 +17,97 @@ type TaskStateMachine struct {
 	db *gorm.DB
 }
 
+type taskTable struct {
+	table       string
+	idField     string
+	statusField string
+}
+
+var taskTables = map[taskfsm.Entity]taskTable{
+	taskfsm.EntityMain:   {table: "main_task", idField: "main_task_id", statusField: "status"},
+	taskfsm.EntityAgv:    {table: "agv_task", idField: "agv_task_id", statusField: "task_status"},
+	taskfsm.EntityRoller: {table: "roller_task", idField: "roller_task_id", statusField: "roller_task_status"},
+	taskfsm.EntityTcs:    {table: "tcs_task", idField: "tcs_task_id", statusField: "port_task_status"},
+}
+
 func NewTaskStateMachine(database *gorm.DB) taskfsm.StateMachine {
 	return &TaskStateMachine{db: database}
 }
 
 func (s *TaskStateMachine) FireMain(ctx context.Context, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	return s.fireTransaction(ctx, taskfsm.MainMachine(), id, event, fields)
+	return s.fireTransaction(ctx, taskfsm.EntityMain, id, event, fields)
 }
 
 func (s *TaskStateMachine) FireAgv(ctx context.Context, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	return s.fireTransaction(ctx, taskfsm.AgvMachine(), id, event, fields)
+	return s.fireTransaction(ctx, taskfsm.EntityAgv, id, event, fields)
 }
 
 func (s *TaskStateMachine) FireRoller(ctx context.Context, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	return s.fireTransaction(ctx, taskfsm.RollerMachine(), id, event, fields)
+	return s.fireTransaction(ctx, taskfsm.EntityRoller, id, event, fields)
 }
 
 func (s *TaskStateMachine) FireTcs(ctx context.Context, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	return s.fireTransaction(ctx, taskfsm.TcsMachine(), id, event, fields)
+	return s.fireTransaction(ctx, taskfsm.EntityTcs, id, event, fields)
 }
 
-func (s *TaskStateMachine) fireTransaction(ctx context.Context, m *taskfsm.Machine, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	if s.db == nil {
-		return taskfsm.Result{}, errors.New("taskfsm: database is not initialized")
-	}
+func (s *TaskStateMachine) fireTransaction(ctx context.Context, entity taskfsm.Entity, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
 	var result taskfsm.Result
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var err error
-		result, err = fire(tx, m, id, event, fields)
+		result, err = fire(tx, entity, id, event, fields)
 		return err
 	})
 	return result, err
 }
 
-// fire performs one guarded compare-and-swap transition inside tx.
-// It locks the task row, checks the current status, then updates only when the
-// old status still matches. It never performs external calls.
-func fire(tx *gorm.DB, m *taskfsm.Machine, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
-	var current string
-	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = ? FOR UPDATE", m.StatusField, m.Table, m.IDField)
-	if err := tx.Raw(query, id).Row().Scan(&current); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return taskfsm.Result{Entity: m.Entity, TaskID: id, Event: event}, repo.ErrNotFound
-		}
-		return taskfsm.Result{Entity: m.Entity, TaskID: id, Event: event}, err
+// fire 在事务内锁定任务行，确认当前状态允许该事件后，用当前状态做条件更新。
+func fire(tx *gorm.DB, entity taskfsm.Entity, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
+	meta, ok := taskTables[entity]
+	if !ok {
+		return taskfsm.Result{}, fmt.Errorf("unknown task entity: %d", entity)
 	}
 
-	to, ok := m.Next(current, event)
-	res := taskfsm.Result{Entity: m.Entity, TaskID: id, Event: event, From: current, To: to}
+	var current string
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = ? FOR UPDATE", meta.statusField, meta.table, meta.idField)
+	if err := tx.Raw(query, id).Row().Scan(&current); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return taskfsm.Result{Entity: entity.String(), TaskID: id, Event: event}, repo.ErrNotFound
+		}
+		return taskfsm.Result{Entity: entity.String(), TaskID: id, Event: event}, err
+	}
+
+	to, ok := taskfsm.Next(entity, current, event)
+	result := taskfsm.Result{Entity: entity.String(), TaskID: id, Event: event, From: current, To: to}
 	if !ok {
-		res.Ignored = true
-		return res, nil
+		result.Ignored = true
+		return result, nil
 	}
 
 	updates := map[string]interface{}{
-		m.StatusField: to,
-		"update_time": time.Now(),
+		meta.statusField: to,
+		"update_time":    time.Now(),
 	}
 	for key, value := range fields {
-		if key == m.StatusField {
-			continue
+		if key != meta.statusField {
+			updates[key] = value
 		}
-		updates[key] = value
 	}
 
-	update := tx.Table(m.Table).
-		Where(fmt.Sprintf("%s = ? AND %s = ?", m.IDField, m.StatusField), id, current).
+	update := tx.Table(meta.table).
+		Where(fmt.Sprintf("%s = ? AND %s = ?", meta.idField, meta.statusField), id, current).
 		Updates(updates)
-	if err := update.Error; err != nil {
-		return res, err
+	if update.Error != nil {
+		return result, update.Error
 	}
-
-	if update.RowsAffected == 0 {
-		// The row is locked, so a concurrent writer cannot have changed the
-		// status. A zero count here means the transition was a self-transition
-		// and update_time has only second precision in MySQL.
-		if to == current {
-			res.Applied = true
-			return res, nil
-		}
-		res.Conflict = true
-		return res, nil
+	if update.RowsAffected > 0 {
+		result.Applied = true
+		return result, nil
 	}
-	res.Applied = true
-	return res, nil
+	if to == current {
+		// 同状态迁移，MySQL 可能返回 0 行
+		result.Applied = true
+		return result, nil
+	}
+	result.Conflict = true
+	return result, nil
 }

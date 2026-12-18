@@ -29,7 +29,7 @@ func TaskNumDelta(taskType, to string) int8 {
 	}
 }
 
-// AreaWithAgvUpdata applies an AGV transition and updates the DownNg repair-area counter atomically.
+// AreaWithAgvUpdata 推进 AGV 任务状态，并在同一事务中更新维修区任务计数。
 func (svc *Service) AreaWithAgvUpdata(agvTask taskmodel.AgvTask, event taskfsm.Event, fields map[string]interface{}) error {
 	res, err := svc.agvTransitionRepo.AdvanceAgvTask(context.Background(), agvTask, event, fields)
 	if err != nil {
@@ -38,10 +38,7 @@ func (svc *Service) AreaWithAgvUpdata(agvTask taskmodel.AgvTask, event taskfsm.E
 		}
 		return err
 	}
-	if !res.Applied {
-		if res.Ignored && taskfsm.IsIgnoredNoop(event, res.From) {
-			return nil
-		}
+	if !res.Succeeded(event) {
 		return fmt.Errorf("agv task %s transition %s rejected: %+v", agvTask.AgvTaskID, event, res)
 	}
 	return nil
