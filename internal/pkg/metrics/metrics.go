@@ -1,82 +1,75 @@
-// Package metrics exposes pod2 Prometheus metrics and the internal metrics endpoint.
+// Package metrics 定义并上报 Prometheus 指标。
 package metrics
 
 import (
 	"database/sql"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
-const (
-	namespace   = "pod2"
-	DefaultAddr = ":9001"
-)
+const DefaultAddr = ":9001"
 
 var (
-	registry = prometheus.NewRegistry()
-
-	httpRequestsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: namespace,
+	httpRequestsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "pod2",
 		Subsystem: "http",
 		Name:      "requests_total",
 		Help:      "Total number of HTTP requests.",
 	}, []string{"route", "method", "status"})
 
-	httpRequestDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: namespace,
+	httpRequestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: "pod2",
 		Subsystem: "http",
 		Name:      "request_duration_seconds",
 		Help:      "HTTP request duration in seconds.",
 		Buckets:   []float64{0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 	}, []string{"route", "method"})
 
-	dbQueriesTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: namespace,
+	dbQueriesTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "pod2",
 		Subsystem: "db",
 		Name:      "queries_total",
 		Help:      "Total number of database queries.",
 	}, []string{"operation", "result"})
 
-	dbSlowQueriesTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: namespace,
+	dbSlowQueriesTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "pod2",
 		Subsystem: "db",
 		Name:      "slow_queries_total",
 		Help:      "Total number of database queries slower than the configured threshold.",
 	}, []string{"operation"})
 
-	dbQueryDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: namespace,
+	dbQueryDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: "pod2",
 		Subsystem: "db",
 		Name:      "query_duration_seconds",
 		Help:      "Database query duration in seconds.",
 		Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5},
 	}, []string{"operation"})
 
-	jobRunsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Namespace: namespace,
+	jobRunsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "pod2",
 		Subsystem: "job",
 		Name:      "runs_total",
 		Help:      "Total number of background job runs.",
 	}, []string{"job_name", "result"})
 
-	jobDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
-		Namespace: namespace,
+	jobDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Namespace: "pod2",
 		Subsystem: "job",
 		Name:      "duration_seconds",
 		Help:      "Background job run duration in seconds.",
 		Buckets:   []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60},
 	}, []string{"job_name"})
 
-	jobLastSuccess = prometheus.NewGaugeVec(prometheus.GaugeOpts{
-		Namespace: namespace,
+	jobLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Namespace: "pod2",
 		Subsystem: "job",
 		Name:      "last_success_timestamp_seconds",
 		Help:      "Unix timestamp of the last successful background job run.",
@@ -85,79 +78,27 @@ var (
 	dbStatsOnce sync.Once
 )
 
-func init() {
-	registry.MustRegister(
-		collectors.NewGoCollector(),
-		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
-		httpRequestsTotal,
-		httpRequestDuration,
-		dbQueriesTotal,
-		dbSlowQueriesTotal,
-		dbQueryDuration,
-		jobRunsTotal,
-		jobDuration,
-		jobLastSuccess,
-	)
-}
-
-func Handler() http.Handler {
-	return promhttp.HandlerFor(registry, promhttp.HandlerOpts{})
-}
-
 func Serve(addr string) error {
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", Handler())
-	srv := &http.Server{
+	mux.Handle("/metrics", promhttp.Handler())
+	server := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	return srv.ListenAndServe()
+	return server.ListenAndServe()
 }
 
-func GinMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		start := time.Now()
-		c.Next()
+func ObserveHTTP(route, method string, status int, elapsed time.Duration) {
+	httpRequestsTotal.WithLabelValues(route, method, strconv.Itoa(status)).Inc()
+	httpRequestDuration.WithLabelValues(route, method).Observe(elapsed.Seconds())
+}
 
-		route := c.FullPath()
-		if route == "" {
-			route = "unmatched"
-		}
-		method := c.Request.Method
-		status := strconv.Itoa(c.Writer.Status())
-		httpRequestsTotal.WithLabelValues(route, method, status).Inc()
-		httpRequestDuration.WithLabelValues(route, method).Observe(time.Since(start).Seconds())
+func ObserveDBQuery(operation string, elapsed time.Duration, failed, slow bool) {
+	result := "ok"
+	if failed {
+		result = "error"
 	}
-}
-
-func RegisterDBStats(db *sql.DB) {
-	if db == nil {
-		return
-	}
-	dbStatsOnce.Do(func() {
-		registry.MustRegister(
-			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-				Namespace: namespace, Subsystem: "db", Name: "connections_open",
-				Help: "Number of established database connections, including in-use and idle.",
-			}, func() float64 { return float64(db.Stats().OpenConnections) }),
-			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-				Namespace: namespace, Subsystem: "db", Name: "connections_in_use",
-				Help: "Number of database connections currently in use.",
-			}, func() float64 { return float64(db.Stats().InUse) }),
-			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-				Namespace: namespace, Subsystem: "db", Name: "connections_idle",
-				Help: "Number of idle database connections.",
-			}, func() float64 { return float64(db.Stats().Idle) }),
-			prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-				Namespace: namespace, Subsystem: "db", Name: "connections_max_open",
-				Help: "Maximum number of open database connections.",
-			}, func() float64 { return float64(db.Stats().MaxOpenConnections) }),
-		)
-	})
-}
-
-func ObserveDBQuery(operation string, elapsed time.Duration, result string, slow bool) {
 	dbQueriesTotal.WithLabelValues(operation, result).Inc()
 	dbQueryDuration.WithLabelValues(operation).Observe(elapsed.Seconds())
 	if slow {
@@ -177,16 +118,44 @@ func ObserveJob(job string, start time.Time, success bool) {
 	}
 }
 
-func SQLOperation(sql string) string {
-	fields := strings.Fields(strings.TrimSpace(sql))
-	if len(fields) == 0 {
-		return "OTHER"
+func RegisterDBStats(db *sql.DB) {
+	if db == nil {
+		return
 	}
-	operation := strings.ToUpper(fields[0])
-	switch operation {
-	case "SELECT", "INSERT", "UPDATE", "DELETE":
-		return operation
-	default:
-		return "OTHER"
-	}
+	dbStatsOnce.Do(func() {
+		stats := []struct {
+			name  string
+			help  string
+			value func() float64
+		}{
+			{
+				name:  "connections_open",
+				help:  "Number of established database connections, including in-use and idle.",
+				value: func() float64 { return float64(db.Stats().OpenConnections) },
+			},
+			{
+				name:  "connections_in_use",
+				help:  "Number of database connections currently in use.",
+				value: func() float64 { return float64(db.Stats().InUse) },
+			},
+			{
+				name:  "connections_idle",
+				help:  "Number of idle database connections.",
+				value: func() float64 { return float64(db.Stats().Idle) },
+			},
+			{
+				name:  "connections_max_open",
+				help:  "Maximum number of open database connections.",
+				value: func() float64 { return float64(db.Stats().MaxOpenConnections) },
+			},
+		}
+		for _, stat := range stats {
+			prometheus.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+				Namespace: "pod2",
+				Subsystem: "db",
+				Name:      stat.name,
+				Help:      stat.help,
+			}, stat.value))
+		}
+	})
 }

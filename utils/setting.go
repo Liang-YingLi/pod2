@@ -157,10 +157,8 @@ func init() {
 	DbPass = cfg.Database.DbPassWord
 	DbName = cfg.Database.DbName
 	SlowThreshold = 200 * time.Millisecond
-	if cfg.Database.SlowThreshold != "" {
-		if duration, err := time.ParseDuration(cfg.Database.SlowThreshold); err == nil && duration > 0 {
-			SlowThreshold = duration
-		}
+	if duration, err := time.ParseDuration(cfg.Database.SlowThreshold); err == nil && duration > 0 {
+		SlowThreshold = duration
 	}
 	RedisHost = cfg.Database.RedisHost
 	RedisPort = cfg.Database.RedisPort

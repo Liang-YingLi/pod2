@@ -3,9 +3,6 @@ package data
 import (
 	"context"
 	"errors"
-	"fmt"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
@@ -13,9 +10,9 @@ import (
 	"pod2/internal/pkg/requestid"
 	podlog "pod2/log"
 
-	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
+	gormutils "gorm.io/gorm/utils"
 )
 
 type gormLogger struct {
@@ -38,77 +35,58 @@ func (l *gormLogger) LogMode(level gormlogger.LogLevel) gormlogger.Interface {
 
 func (l *gormLogger) Info(_ context.Context, msg string, data ...interface{}) {
 	if l.level >= gormlogger.Info {
-		gormLog().Debugf(msg, data...)
+		podlog.Logger.Infof(msg, data...)
 	}
 }
 
 func (l *gormLogger) Warn(_ context.Context, msg string, data ...interface{}) {
 	if l.level >= gormlogger.Warn {
-		gormLog().Warnf(msg, data...)
+		podlog.Logger.Warnf(msg, data...)
 	}
 }
 
 func (l *gormLogger) Error(_ context.Context, msg string, data ...interface{}) {
 	if l.level >= gormlogger.Error {
-		gormLog().Errorf(msg, data...)
+		podlog.Logger.Errorf(msg, data...)
 	}
 }
 
 func (l *gormLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
 	elapsed := time.Since(begin)
 	sql, rows := fc()
-	operation := podmetrics.SQLOperation(sql)
-	notFound := errors.Is(err, gorm.ErrRecordNotFound)
 
-	result := "ok"
-	if err != nil && !notFound {
-		result = "error"
-	}
+	failed := err != nil && !errors.Is(err, gorm.ErrRecordNotFound)
 	slow := l.slowThreshold > 0 && elapsed > l.slowThreshold
-	podmetrics.ObserveDBQuery(operation, elapsed, result, slow)
-
-	if l.level <= gormlogger.Silent {
-		return
+	operation := "OTHER"
+	if fields := strings.Fields(sql); len(fields) > 0 {
+		switch op := strings.ToUpper(fields[0]); op {
+		case "SELECT", "INSERT", "UPDATE", "DELETE":
+			operation = op
+		}
 	}
+	podmetrics.ObserveDBQuery(operation, elapsed, failed, slow)
 
+	requestID := requestid.FromContext(ctx)
+	prefix := func(name string) string {
+		if requestID == "" {
+			return name
+		}
+		return name + " request_id=" + requestID
+	}
 	switch {
-	case err != nil && !notFound && l.level >= gormlogger.Error:
-		gormLog().Errorf("%s | %s | elapsed=%v | rows=%d | sql=%s", logPrefix("SQL Error", ctx), caller(), elapsed, rows, sql)
+	case failed && l.level >= gormlogger.Error:
+		podlog.Logger.Errorf("%s | %s | elapsed=%v | rows=%d | sql=%s", prefix("SQL Error"), caller(), elapsed, rows, sql)
 	case slow && l.level >= gormlogger.Warn:
-		gormLog().Warnf("%s | %s | elapsed=%v | threshold=%v | rows=%d | sql=%s", logPrefix("Slow SQL", ctx), caller(), elapsed, l.slowThreshold, rows, sql)
+		podlog.Logger.Warnf("%s | %s | elapsed=%v | threshold=%v | rows=%d | sql=%s", prefix("Slow SQL"), caller(), elapsed, l.slowThreshold, rows, sql)
 	case l.level >= gormlogger.Info:
-		gormLog().Debugf("%s | %s | elapsed=%v | rows=%d | sql=%s", logPrefix("SQL", ctx), caller(), elapsed, rows, sql)
+		podlog.Logger.Infof("%s | %s | elapsed=%v | rows=%d | sql=%s", prefix("SQL"), caller(), elapsed, rows, sql)
 	}
-}
-
-func logPrefix(name string, ctx context.Context) string {
-	if id := requestid.FromContext(ctx); id != "" {
-		return name + " request_id=" + id
-	}
-	return name
-}
-
-func gormLog() *logrus.Logger {
-	if podlog.Logger != nil {
-		return podlog.Logger
-	}
-	return logrus.StandardLogger()
 }
 
 func caller() string {
-	for i := 2; i < 15; i++ {
-		_, file, line, ok := runtime.Caller(i)
-		if !ok {
-			break
-		}
-		file = filepath.ToSlash(file)
-		if strings.Contains(file, "gorm.io/") || strings.HasSuffix(file, "internal/data/gorm_logger.go") {
-			continue
-		}
-		if idx := strings.Index(file, "pod2/"); idx >= 0 {
-			file = file[idx:]
-		}
-		return fmt.Sprintf("%s:%d", file, line)
+	file := gormutils.FileWithLineNum()
+	if idx := strings.Index(file, "pod2/"); idx >= 0 {
+		return file[idx:]
 	}
-	return "unknown"
+	return file
 }
