@@ -5,6 +5,7 @@
 SET FOREIGN_KEY_CHECKS = 0;
 
 TRUNCATE TABLE main_task;
+TRUNCATE TABLE task_command;
 TRUNCATE TABLE roller_task;
 TRUNCATE TABLE tcs_task;
 TRUNCATE TABLE agv_task;

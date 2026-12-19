@@ -100,6 +100,7 @@ func migration(db *gorm.DB) error {
 		&taskmodel.RollerTask{},
 		&taskmodel.TcsTask{},
 		&taskmodel.AgvIdleScheduleTask{},
+		&taskmodel.TaskCommand{},
 		&taskmodel.HistoryMainTask{},
 		&taskmodel.HistoryRollerTask{},
 		&taskmodel.HistoryTcsTask{},

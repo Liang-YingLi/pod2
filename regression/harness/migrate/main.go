@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	data "pod2/internal/data"
+	podlog "pod2/log"
 )
 
 // Small helper used by the regression harness to bring a cloned test database
@@ -18,6 +19,7 @@ func main() {
 		os.Exit(1)
 	}
 	gin.SetMode(gin.ReleaseMode)
+	podlog.InitLog()
 	data.Database(dsn)
 	fmt.Println("pod2 test database schema migrated")
 }

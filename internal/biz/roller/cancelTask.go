@@ -18,6 +18,10 @@ type CancelTaskResponse struct {
 
 // CancelRollerTask TODO 待完成！！！
 func (svc *Service) CancelRollerTask(rollerID string) error {
+	return svc.CancelRollerTaskByCode(rollerID, "")
+}
+
+func (svc *Service) CancelRollerTaskByCode(rollerID string, taskCode string) error {
 	rollerIP, err := svc.rollerRepo.GetRollerIPByRollerID(rollerID)
 	if err != nil {
 		return err
@@ -25,13 +29,19 @@ func (svc *Service) CancelRollerTask(rollerID string) error {
 
 	log.Logger.Infof("rollerID11 = %v, rollerIP11 = %v", rollerID, rollerIP)
 	url := fmt.Sprintf("http://%s:%s/api/v1/midware/taskControl/deviceTaskCancel", rollerIP, utils.RollerPort)
+	param := []map[string]string{
+		{"floor": "1"},
+		{"floor": "2"},
+	}
+	if taskCode != "" {
+		for i := range param {
+			param[i]["taskCode"] = taskCode
+		}
+	}
 	payload := map[string]interface{}{
 		"reqCode": utils.GenReqCode(),
 		"reqTime": time.Now().Format("2006-01-02 15:04:05.000"),
-		"param": []map[string]string{
-			{"floor": "1"},
-			{"floor": "2"},
-		},
+		"param":   param,
 	}
 
 	log.Logger.Infof("CancelRollerTask the payload = %v, url = %v", payload, url)

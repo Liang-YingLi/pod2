@@ -18,6 +18,7 @@ import (
 type RequestParamOfRollerDocking struct {
 	Floor      string `json:"floor"`
 	AgvArrived string `json:"agvArrived"`
+	TaskCode   string `json:"taskCode,omitempty"`
 }
 
 type ReturnRollerTaskDockingBody struct {
@@ -46,6 +47,10 @@ func (svc *Service) SendRollerTaskToDocking(mainTaskOld taskmodel.MainTask) (boo
 
 	client := &http.Client{Timeout: global.HTTPTimeOut}
 	url := fmt.Sprintf("http://%s:%s/api/v1/midware/taskControl/agvArrived", rollerIP, utils.RollerPort)
+	taskCode := mainTask.RollerTaskID
+	if taskCode == "" {
+		taskCode = mainTask.RollerTaskFrom
+	}
 
 	var reqValue map[string]interface{}
 	var paramList []RequestParamOfRollerDocking
@@ -54,6 +59,7 @@ func (svc *Service) SendRollerTaskToDocking(mainTaskOld taskmodel.MainTask) (boo
 			paramList = append(paramList, RequestParamOfRollerDocking{
 				Floor:      ef.Floor, //层数 1：下层lower  2：上层upper
 				AgvArrived: "1",      //0:无  1AGV已到位
+				TaskCode:   taskCode,
 			})
 		}
 	} else if mainTask.Caller == global.Lifter {
@@ -62,6 +68,7 @@ func (svc *Service) SendRollerTaskToDocking(mainTaskOld taskmodel.MainTask) (boo
 				paramList = append(paramList, RequestParamOfRollerDocking{
 					Floor:      ef.Floor, //层数 1：下层lower  2：上层upper
 					AgvArrived: "1",      //0:无  1AGV已到位
+					TaskCode:   taskCode,
 				})
 			}
 		} else if len(mainTask.ExecuteFloors) == 2 {
@@ -79,6 +86,7 @@ func (svc *Service) SendRollerTaskToDocking(mainTaskOld taskmodel.MainTask) (boo
 					{
 						Floor:      "2", //层数 1：下层lower  2：上层upper
 						AgvArrived: "1", //0:无  1AGV已到位
+						TaskCode:   taskCode,
 					},
 				}
 			} else { // 第二次，就发下层到位
@@ -86,6 +94,7 @@ func (svc *Service) SendRollerTaskToDocking(mainTaskOld taskmodel.MainTask) (boo
 					{
 						Floor:      "1", //层数 1：下层lower  2：上层upper
 						AgvArrived: "1", //0:无  1AGV已到位
+						TaskCode:   taskCode,
 					},
 				}
 			}

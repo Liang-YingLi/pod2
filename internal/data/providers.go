@@ -35,6 +35,7 @@ var ProviderSet = wire.NewSet(
 	NewBountyMissionRepo,
 	NewTaskStateMachine,
 	NewSubtaskCommitRepo,
+	NewTaskCommandRepo,
 	NewAgvTransitionRepo,
 	NewPortDemandRepo,
 	NewTaskMigrationRepo,

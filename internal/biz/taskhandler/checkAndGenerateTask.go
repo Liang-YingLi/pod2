@@ -2,40 +2,44 @@ package taskhandler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"sync"
+	"time"
 
 	"pod2/global"
-	"pod2/internal/biz/taskfsm"
+	"pod2/internal/biz/rcs"
+	"pod2/internal/biz/repo"
+	"pod2/internal/biz/roller"
+	"pod2/internal/biz/tcs"
 	"pod2/internal/model/taskmodel"
 	"pod2/internal/model/vo"
 	"pod2/log"
 )
 
 func (svc *Service) CheckAndGenMidWareTask() {
-	mainTaskList, _ := svc.mainTaskRepo.GetMainTaskByStatus(global.AgvDispatched)
-	if len(mainTaskList) <= 0 {
+	mainTaskList, err := svc.mainTaskRepo.GetMainTaskByStatus(global.AgvDispatched)
+	if err != nil {
+		log.Logger.Errorf("Get main tasks with status Dispatched failed: %v", err)
 		return
 	}
-
 	for _, mainTask := range mainTaskList {
+		ctx := context.Background()
 		portObj, _ := svc.portRepo.GetPortByPortID(mainTask.PortID)
 		repairArea, _ := svc.repairAreaRepo.GetRepairAreaWithMinTaskNum()
 
-		//根据任务不同生成不同参数
 		var AgvTaskParam vo.AgvModelBody
 		var RollerTaskParam vo.RollerModelBody
 		var TcsTaskParam vo.TcsModelBody
 		fromPosition := taskmodel.PositionCodePath{
 			PositionCode: portObj.PortLocation,
-			Type:         "00", //00 表示：位置编号【参考RCS接口文档】
+			Type:         "00",
 		}
 		manualRepairPosition := taskmodel.PositionCodePath{
-			//PositionCode: portObj.RepairLocation,
 			PositionCode: repairArea.RepairLocation,
-			Type:         "00", //00 表示：位置编号
+			Type:         "00",
 		}
 
-		// 初始化RollerTask、TcsTask的finishFloors
 		var finishFloors taskmodel.FinishFloors
 		for _, mainTaskEF := range mainTask.ExecuteFloors {
 			finishFloors = append(finishFloors, taskmodel.FinishFloor{
@@ -45,12 +49,12 @@ func (svc *Service) CheckAndGenMidWareTask() {
 		}
 
 		switch mainTask.TaskType {
-		case global.Feeding: // 上料
-			AgvTaskParam = vo.AgvModelBody{ // 注意： FromPosition和ToPosition 都是 fromPosition
+		case global.Feeding:
+			AgvTaskParam = vo.AgvModelBody{
 				MainTaskID:           mainTask.MainTaskID,
 				FromPosition:         fromPosition,
 				ManualRepairPosition: manualRepairPosition,
-				ToPosition:           fromPosition, // 注意这，不一样
+				ToPosition:           fromPosition,
 				AgvCode:              mainTask.AgvID,
 				TaskType:             mainTask.TaskType,
 				Priority:             mainTask.Priority,
@@ -74,12 +78,12 @@ func (svc *Service) CheckAndGenMidWareTask() {
 				ExecuteFloors: mainTask.ExecuteFloors,
 				FinishFloors:  finishFloors,
 			}
-		case global.UnFeeding: //  下料
-			AgvTaskParam = vo.AgvModelBody{ // 注意： FromPosition和ToPosition 都是 fromPosition
+		case global.UnFeeding:
+			AgvTaskParam = vo.AgvModelBody{
 				MainTaskID:           mainTask.MainTaskID,
 				FromPosition:         fromPosition,
 				ManualRepairPosition: manualRepairPosition,
-				ToPosition:           fromPosition, // 注意这，不一样
+				ToPosition:           fromPosition,
 				AgvCode:              mainTask.AgvID,
 				TaskType:             mainTask.TaskType,
 				Priority:             mainTask.Priority,
@@ -98,12 +102,12 @@ func (svc *Service) CheckAndGenMidWareTask() {
 				DeviceID:      mainTask.DeviceID,
 				DeviceType:    mainTask.Caller,
 				PortID:        mainTask.PortID,
-				TaskType:      mainTask.TaskType,
 				Floor:         mainTask.PortFloor,
+				TaskType:      mainTask.TaskType,
 				ExecuteFloors: mainTask.ExecuteFloors,
 				FinishFloors:  finishFloors,
 			}
-		case global.TestNgTaskDown: //  buffer下ng料
+		case global.TestNgTaskDown:
 			AgvTaskParam = vo.AgvModelBody{
 				MainTaskID:           mainTask.MainTaskID,
 				FromPosition:         fromPosition,
@@ -134,70 +138,311 @@ func (svc *Service) CheckAndGenMidWareTask() {
 			}
 		}
 
-		// 生成midware任务
-		genTaskStatus, genTaskErrInfo := svc.Execute(AgvTaskParam, RollerTaskParam, TcsTaskParam)
+		agvPayload, err := json.Marshal(AgvTaskParam)
+		if err != nil {
+			log.Logger.Errorf("Marshal agv task params for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		rollerPayload, err := json.Marshal(RollerTaskParam)
+		if err != nil {
+			log.Logger.Errorf("Marshal roller task params for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		tcsPayload, err := json.Marshal(TcsTaskParam)
+		if err != nil {
+			log.Logger.Errorf("Marshal tcs task params for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		commandTime := time.Now()
+		commands := []taskmodel.TaskCommand{
+			{
+				CommandKey:      mainTask.MainTaskID + ":" + taskmodel.TaskCommandActionCreateRoller,
+				MainTaskID:      mainTask.MainTaskID,
+				Stage:           taskmodel.TaskCommandStageGenerate,
+				Action:          taskmodel.TaskCommandActionCreateRoller,
+				TargetType:      "roller",
+				TargetID:        RollerTaskParam.RollerID,
+				IdempotencyCode: roller.NewRollerTaskCode(RollerTaskParam),
+				Payload:         string(rollerPayload),
+				Status:          taskmodel.TaskCommandStatusPending,
+				NextRetryAt:     commandTime,
+				CreatedAt:       commandTime,
+				UpdatedAt:       commandTime,
+			},
+			{
+				CommandKey:      mainTask.MainTaskID + ":" + taskmodel.TaskCommandActionCreateTcs,
+				MainTaskID:      mainTask.MainTaskID,
+				Stage:           taskmodel.TaskCommandStageGenerate,
+				Action:          taskmodel.TaskCommandActionCreateTcs,
+				TargetType:      "tcs",
+				TargetID:        TcsTaskParam.DeviceID,
+				IdempotencyCode: tcs.NewTcsTaskCode(TcsTaskParam),
+				Payload:         string(tcsPayload),
+				Status:          taskmodel.TaskCommandStatusPending,
+				NextRetryAt:     commandTime,
+				CreatedAt:       commandTime,
+				UpdatedAt:       commandTime,
+			},
+			{
+				CommandKey:      mainTask.MainTaskID + ":" + taskmodel.TaskCommandActionCreateAgv,
+				MainTaskID:      mainTask.MainTaskID,
+				Stage:           taskmodel.TaskCommandStageGenerate,
+				Action:          taskmodel.TaskCommandActionCreateAgv,
+				TargetType:      "agv",
+				TargetID:        AgvTaskParam.AgvCode,
+				IdempotencyCode: rcs.NewAgvTaskCode(),
+				Payload:         string(agvPayload),
+				Status:          taskmodel.TaskCommandStatusPending,
+				NextRetryAt:     commandTime,
+				CreatedAt:       commandTime,
+				UpdatedAt:       commandTime,
+			},
+		}
+		if err := svc.taskCommandRepo.CreateCommands(ctx, commands); err != nil {
+			log.Logger.Errorf("Create generation commands for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
 
-		mainTask.RepeatCount = mainTask.RepeatCount + 1
-		if !genTaskStatus {
-			if mainTask.RepeatCount > global.RepeatCount { // 重发3次后,更新主任务状态为子任务创建失败
-				// 取消子任务
-				if flag := svc.CancelSubtasks(mainTask); !flag {
-					log.Logger.Errorf("CancelSubtasks err: Cancel subtask failed!")
-				}
+		savedCommands, err := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+		if err != nil {
+			log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		var rollerCommand, tcsCommand, agvCommand taskmodel.TaskCommand
+		var hasRoller, hasTcs, hasAgv bool
+		for _, command := range savedCommands {
+			if command.Stage != taskmodel.TaskCommandStageGenerate {
+				continue
+			}
+			switch command.Action {
+			case taskmodel.TaskCommandActionCreateRoller:
+				rollerCommand, hasRoller = command, true
+			case taskmodel.TaskCommandActionCreateTcs:
+				tcsCommand, hasTcs = command, true
+			case taskmodel.TaskCommandActionCreateAgv:
+				agvCommand, hasAgv = command, true
+			}
+		}
+		rollerTaskStatus := hasRoller && rollerCommand.Status == taskmodel.TaskCommandStatusSucceeded
+		tcsTaskStatus := hasTcs && tcsCommand.Status == taskmodel.TaskCommandStatusSucceeded
+		agvTaskStatus := hasAgv && agvCommand.Status == taskmodel.TaskCommandStatusSucceeded
+		rollerAttempts := rollerCommand.Attempts
+		tcsAttempts := tcsCommand.Attempts
+		agvAttempts := agvCommand.Attempts
+		var rollerErr, tcsErr, agvErr error
 
-				res, fireErr := svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailed, nil)
-				if fireErr != nil {
-					log.Logger.Errorf("After resending six times, update the status of the main task to Subtask Creation Failed :%s\n", fireErr.Error())
-				} else if !res.Applied {
-					log.Logger.Warnf("subtask creation failure transition ignored: %+v", res)
-				}
-
-				mainTask.CancelReason = fmt.Sprintf("Abnormal status, automatically cancel the main task: mainTask.Status = %v。%v", global.FailCreateSubTasks, genTaskErrInfo.ErrInfo)
-				if err := svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
-					log.Logger.Errorf("After resending six times, update the status of the main task to Subtask Creation Failed: %s\n", err.Error())
-				}
-				res, fireErr = svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvSubtaskCreateFailedResolved, nil)
-				if fireErr != nil {
-					log.Logger.Errorf("After resending six times, update the status of the main task to Failed: %s\n", fireErr.Error())
-				} else if !res.Applied {
-					log.Logger.Warnf("subtask creation failure resolve ignored: %+v", res)
-				}
-
-				if genTaskErrInfo.ObjectType == global.Roller {
-					roller, _ := svc.rollerRepo.GetRollerByRollerID(genTaskErrInfo.ObjectID)
-					roller.EnableStatus = global.OFF
-					_ = svc.rollerRepo.UpdateRollerTODB(roller)
-				} else if genTaskErrInfo.ObjectType == global.Agv {
-					if mainTask.Caller == global.Buffer {
-						buffer, _ := svc.bufferRepo.GetBufferByBufferID(mainTask.DeviceID)
-						buffer.EnableStatus = global.OFF
-						_ = svc.bufferRepo.UpdateBufferStatus(buffer)
+		var wg sync.WaitGroup
+		if !rollerTaskStatus && hasRoller &&
+			rollerCommand.Attempts < taskmodel.TaskCommandDefaultMaxAttempts {
+			started, startErr := svc.taskCommandRepo.StartCommand(ctx, rollerCommand.ID, time.Now())
+			if startErr != nil {
+				log.Logger.Errorf("Start roller create command %d failed: %v", rollerCommand.ID, startErr)
+			} else if started {
+				rollerAttempts++
+				wg.Add(1)
+				go func(cmd taskmodel.TaskCommand) {
+					defer wg.Done()
+					ok, data, errInfo := svc.roller.GenRollerTaskWithCode(RollerTaskParam, cmd.IdempotencyCode)
+					rollerTaskStatus = ok
+					if ok {
+						content, _ := json.Marshal(data)
+						if err := svc.taskCommandRepo.MarkCommandSucceeded(ctx, cmd.ID, string(content)); err != nil {
+							log.Logger.Errorf("Mark roller create command %d succeeded failed: %v", cmd.ID, err)
+						}
+					} else {
+						if errInfo.ErrInfo != nil {
+							rollerErr = errInfo.ErrInfo
+						} else if errInfo.ObjectType != "" || errInfo.ObjectID != "" {
+							rollerErr = fmt.Errorf("generate %s %s failed", errInfo.ObjectType, errInfo.ObjectID)
+						} else {
+							rollerErr = fmt.Errorf("generate roller task failed")
+						}
+						if err := svc.taskCommandRepo.MarkCommandRetry(ctx, cmd.ID, rollerErr.Error(), time.Now()); err != nil {
+							log.Logger.Errorf("Mark roller create command %d retry failed: %v", cmd.ID, err)
+						}
 					}
-
-					if mainTask.Caller == global.Lifter {
-						lifter, _ := svc.lifterRepo.GetLifterByLifterID(mainTask.DeviceID)
-						lifter.EnableStatus = global.OFF
-						_ = svc.lifterRepo.UpdateLifterStatusByLifterID(lifter)
+				}(rollerCommand)
+			}
+		}
+		if !tcsTaskStatus && hasTcs &&
+			tcsCommand.Attempts < taskmodel.TaskCommandDefaultMaxAttempts {
+			started, startErr := svc.taskCommandRepo.StartCommand(ctx, tcsCommand.ID, time.Now())
+			if startErr != nil {
+				log.Logger.Errorf("Start tcs create command %d failed: %v", tcsCommand.ID, startErr)
+			} else if started {
+				tcsAttempts++
+				wg.Add(1)
+				go func(cmd taskmodel.TaskCommand) {
+					defer wg.Done()
+					ok, data, errInfo := svc.tcs.GenTcsTaskWithCode(TcsTaskParam, cmd.IdempotencyCode)
+					tcsTaskStatus = ok
+					if ok {
+						content, _ := json.Marshal(data)
+						if err := svc.taskCommandRepo.MarkCommandSucceeded(ctx, cmd.ID, string(content)); err != nil {
+							log.Logger.Errorf("Mark tcs create command %d succeeded failed: %v", cmd.ID, err)
+						}
+					} else {
+						if errInfo.ErrInfo != nil {
+							tcsErr = errInfo.ErrInfo
+						} else if errInfo.ObjectType != "" || errInfo.ObjectID != "" {
+							tcsErr = fmt.Errorf("generate %s %s failed", errInfo.ObjectType, errInfo.ObjectID)
+						} else {
+							tcsErr = fmt.Errorf("generate tcs task failed")
+						}
+						if err := svc.taskCommandRepo.MarkCommandRetry(ctx, cmd.ID, tcsErr.Error(), time.Now()); err != nil {
+							log.Logger.Errorf("Mark tcs create command %d retry failed: %v", cmd.ID, err)
+						}
 					}
-				} else if genTaskErrInfo.ObjectType == global.Buffer {
-					buffer, _ := svc.bufferRepo.GetBufferByBufferID(genTaskErrInfo.ObjectID)
-					buffer.EnableStatus = global.OFF
-					_ = svc.bufferRepo.UpdateBufferStatus(buffer)
-				} else if genTaskErrInfo.ObjectType == global.Lifter {
-					lifter, _ := svc.lifterRepo.GetLifterByLifterID(genTaskErrInfo.ObjectID)
-					lifter.EnableStatus = global.OFF
-					_ = svc.lifterRepo.UpdateLifterStatusByLifterID(lifter)
-				}
+				}(tcsCommand)
+			}
+		}
+		wg.Wait()
 
-				//释放锁agv和Port的锁
-				if ok := svc.ReleaseLock(mainTask); !ok {
-					log.Logger.Errorf("ReleaseLock err")
+		if !rollerTaskStatus || !tcsTaskStatus {
+			rollerExhausted := !rollerTaskStatus &&
+				(!hasRoller || rollerAttempts >= taskmodel.TaskCommandDefaultMaxAttempts)
+			tcsExhausted := !tcsTaskStatus &&
+				(!hasTcs || tcsAttempts >= taskmodel.TaskCommandDefaultMaxAttempts)
+			if rollerExhausted || tcsExhausted {
+				latestCommands, loadErr := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+				if loadErr != nil {
+					log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, loadErr)
+					continue
+				}
+				failedActions := map[string]bool{}
+				if !rollerTaskStatus {
+					failedActions[taskmodel.TaskCommandActionCreateRoller] = true
+				}
+				if !tcsTaskStatus {
+					failedActions[taskmodel.TaskCommandActionCreateTcs] = true
+				}
+				reason := fmt.Sprintf("子任务创建失败，自动中断主任务：roller=%v，tcs=%v", rollerErr, tcsErr)
+				svc.abortTaskWithCompensation(mainTask, latestCommands, failedActions, reason)
+			}
+			continue
+		}
+
+		if !agvTaskStatus && hasAgv &&
+			agvCommand.Attempts < taskmodel.TaskCommandDefaultMaxAttempts {
+			started, startErr := svc.taskCommandRepo.StartCommand(ctx, agvCommand.ID, time.Now())
+			if startErr != nil {
+				log.Logger.Errorf("Start agv create command %d failed: %v", agvCommand.ID, startErr)
+			} else if started {
+				agvAttempts++
+				ok, data, errInfo := svc.rcs.GenAgvTaskWithCode(AgvTaskParam, agvCommand.IdempotencyCode)
+				agvTaskStatus = ok
+				if ok {
+					content, _ := json.Marshal(data)
+					if err := svc.taskCommandRepo.MarkCommandSucceeded(ctx, agvCommand.ID, string(content)); err != nil {
+						log.Logger.Errorf("Mark agv create command %d succeeded failed: %v", agvCommand.ID, err)
+					}
+				} else {
+					if errInfo.ErrInfo != nil {
+						agvErr = errInfo.ErrInfo
+					} else if errInfo.ObjectType != "" || errInfo.ObjectID != "" {
+						agvErr = fmt.Errorf("generate %s %s failed", errInfo.ObjectType, errInfo.ObjectID)
+					} else {
+						agvErr = fmt.Errorf("generate agv task failed")
+					}
+					if err := svc.taskCommandRepo.MarkCommandRetry(ctx, agvCommand.ID, agvErr.Error(), time.Now()); err != nil {
+						log.Logger.Errorf("Mark agv create command %d retry failed: %v", agvCommand.ID, err)
+					}
 				}
 			}
-
-			if err := svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
-				log.Logger.Errorf("The subtask creation failed, and the operation to update the resend count in the database also failed:%s\n", err.Error())
+		}
+		if !agvTaskStatus {
+			if !hasAgv || agvAttempts >= taskmodel.TaskCommandDefaultMaxAttempts {
+				latestCommands, loadErr := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+				if loadErr != nil {
+					log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, loadErr)
+					continue
+				}
+				failedActions := map[string]bool{taskmodel.TaskCommandActionCreateAgv: true}
+				reason := fmt.Sprintf("子任务创建失败，自动中断主任务：agv=%v", agvErr)
+				svc.abortTaskWithCompensation(mainTask, latestCommands, failedActions, reason)
 			}
+			continue
+		}
+
+		svc.rcs.CancelIdleScheduleAgvTask(AgvTaskParam)
+		latestCommands, err := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+		if err != nil {
+			log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		resultByAction := map[string]taskmodel.TaskCommand{}
+		for _, command := range latestCommands {
+			if command.Stage == taskmodel.TaskCommandStageGenerate {
+				resultByAction[command.Action] = command
+			}
+		}
+		createRoller, ok := resultByAction[taskmodel.TaskCommandActionCreateRoller]
+		if !ok {
+			log.Logger.Errorf("Main task %s missing create_roller command", mainTask.MainTaskID)
+			continue
+		}
+		createTcs, ok := resultByAction[taskmodel.TaskCommandActionCreateTcs]
+		if !ok {
+			log.Logger.Errorf("Main task %s missing create_tcs command", mainTask.MainTaskID)
+			continue
+		}
+		createAgv, ok := resultByAction[taskmodel.TaskCommandActionCreateAgv]
+		if !ok {
+			log.Logger.Errorf("Main task %s missing create_agv command", mainTask.MainTaskID)
+			continue
+		}
+		var updateRoller roller.UpdateRollerTask
+		if err := json.Unmarshal([]byte(createRoller.Result), &updateRoller); err != nil {
+			log.Logger.Errorf("Parse create_roller result for %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		var updateTcs tcs.UpdateTcsTask
+		if err := json.Unmarshal([]byte(createTcs.Result), &updateTcs); err != nil {
+			log.Logger.Errorf("Parse create_tcs result for %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		var updateAgv rcs.UpdateAgvTask
+		if err := json.Unmarshal([]byte(createAgv.Result), &updateAgv); err != nil {
+			log.Logger.Errorf("Parse create_agv result for %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		if err := svc.taskCommitRepo.CommitGeneratedSubtasks(context.Background(), repo.SubtaskCommitInput{
+			MainTaskID:     mainTask.MainTaskID,
+			RcsUUID:        createAgv.IdempotencyCode,
+			RollerTaskFrom: createRoller.IdempotencyCode,
+			TcsTaskFrom:    createTcs.IdempotencyCode,
+			Agv: repo.SubtaskAgvInput{
+				AgvCode:              updateAgv.AgvCode,
+				RcsStartTime:         updateAgv.RcsStartTime,
+				AgvTaskID:            updateAgv.AgvTaskCodeForm,
+				TaskType:             updateAgv.TaskType,
+				Priority:             updateAgv.Priority,
+				ManualRepairPosition: updateAgv.ManualRepairPosition,
+				FromPosition:         updateAgv.FromPosition,
+				ToPosition:           updateAgv.ToPosition,
+				Path:                 updateAgv.Path,
+				MainTaskID:           updateAgv.MainTaskID,
+			},
+			Roller: repo.SubtaskRollerInput{
+				MainTaskID:    updateRoller.MainTaskID,
+				RollerID:      updateRoller.RollerID,
+				RollerTaskID:  updateRoller.RollerTaskCodeForm,
+				TaskType:      updateRoller.TaskType,
+				ExecuteFloors: updateRoller.ExecuteFloors,
+				FinishFloors:  updateRoller.FinishFloors,
+			},
+			Tcs: repo.SubtaskTcsInput{
+				MainTaskID:    updateTcs.MainTaskID,
+				DeviceID:      updateTcs.DeviceID,
+				DeviceType:    updateTcs.DeviceType,
+				PortID:        updateTcs.PortID,
+				TcsTaskID:     updateTcs.TcsTaskCodeForm,
+				TaskType:      updateTcs.TaskType,
+				ExecuteFloors: updateTcs.ExecuteFloors,
+				FinishFloors:  updateTcs.FinishFloors,
+			},
+		}); err != nil {
+			log.Logger.Errorf("Commit generated subtasks for main task %s failed: %v", mainTask.MainTaskID, err)
 		}
 	}
 }

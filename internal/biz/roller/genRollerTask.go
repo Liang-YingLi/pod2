@@ -43,31 +43,58 @@ type UpdateRollerTask struct {
 	FinishFloors       taskmodel.FinishFloors `json:"finishFloors"`  //哪一层。Ok还是None
 }
 
+func NewRollerTaskCode(rollerBody vo.RollerModelBody) string {
+	return rollerBody.TaskType + strconv.Itoa(int(rollerBody.Floor)) + rollerBody.RollerID + utils.GenerateRandomID(8)
+}
+
 // GenRollerTask 向 roller_task 新增，并设置状态：Ready。taskType主任务类型，原因：RCS参数中有设置tackCode选项，想使用任务类型作为开头，但要和任务类型区分开
 func (svc *Service) GenRollerTask(rollerBody vo.RollerModelBody) (bool, UpdateRollerTask, vo.GenTaskErrInfo) {
-	log.Logger.Infof("============start generating the roller task===============")
-	var err error
-	var genTaskErrInfo vo.GenTaskErrInfo
-	// 解决由于其他子任务生成失败而造成Roller任务重复生成的问题
 	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(rollerBody.MainTaskID)
 	if err != nil {
 		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
-		genTaskErrInfo = vo.GenTaskErrInfo{
+		return false, UpdateRollerTask{}, vo.GenTaskErrInfo{
 			ObjectType: global.Roller,
 			ObjectID:   rollerBody.RollerID,
 			ErrInfo:    fmt.Errorf("roller-midware err: %v", err),
 		}
-		return false, UpdateRollerTask{}, genTaskErrInfo
 	}
 
 	var taskCode string
 	if mainTask.RollerTaskFrom != "" {
-		//表示不是第一次生成Roller任务，需要使用主任务的RollerTaskFrom作为开头
 		taskCode = mainTask.RollerTaskFrom
 	} else {
-		//表示是第一次生成Roller任务
-		taskCode = rollerBody.TaskType + strconv.Itoa(int(rollerBody.Floor)) + rollerBody.RollerID + utils.GenerateRandomID(8)
+		taskCode = NewRollerTaskCode(rollerBody)
 	}
+
+	ok, data, errInfo := svc.sendRollerTask(mainTask, rollerBody, taskCode)
+	if !ok {
+		return false, UpdateRollerTask{}, errInfo
+	}
+	if mainTask.RollerTaskFrom == "" {
+		mainTask.RollerTaskFrom = taskCode
+		if err := svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
+			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
+		}
+	}
+	return true, data, errInfo
+}
+
+func (svc *Service) GenRollerTaskWithCode(rollerBody vo.RollerModelBody, taskCode string) (bool, UpdateRollerTask, vo.GenTaskErrInfo) {
+	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(rollerBody.MainTaskID)
+	if err != nil {
+		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
+		return false, UpdateRollerTask{}, vo.GenTaskErrInfo{
+			ObjectType: global.Roller,
+			ObjectID:   rollerBody.RollerID,
+			ErrInfo:    fmt.Errorf("roller-midware err: %v", err),
+		}
+	}
+	return svc.sendRollerTask(mainTask, rollerBody, taskCode)
+}
+
+func (svc *Service) sendRollerTask(mainTask taskmodel.MainTask, rollerBody vo.RollerModelBody, taskCode string) (bool, UpdateRollerTask, vo.GenTaskErrInfo) {
+	log.Logger.Infof("============start generating the roller task===============")
+	var genTaskErrInfo vo.GenTaskErrInfo
 
 	var loadType int
 	if rollerBody.TaskType == global.Feeding {
@@ -79,11 +106,12 @@ func (svc *Service) GenRollerTask(rollerBody vo.RollerModelBody) (bool, UpdateRo
 	// lifter左边=1，buffer右边=2
 	var nextStationType string
 	var paramList []GenRollerTaskRequestParam
+	direction := utils.LeftInput
 	if mainTask.Caller == global.Buffer {
-		utils.LeftInput = 2
+		direction = 2
 		nextStationType = "02"
 	} else if mainTask.Caller == global.Lifter {
-		utils.LeftInput = 1
+		direction = 1
 		nextStationType = "03"
 	}
 
@@ -98,7 +126,7 @@ func (svc *Service) GenRollerTask(rollerBody vo.RollerModelBody) (bool, UpdateRo
 		paramList = append(paramList, GenRollerTaskRequestParam{
 			Floor:           ef.Floor,
 			TaskCode:        taskCode,
-			Direction:       strconv.Itoa(utils.LeftInput), // todo 根据上下料类型，来判断左还是右
+			Direction:       strconv.Itoa(direction), // todo 根据上下料类型，来判断左还是右
 			LoadType:        strconv.Itoa(loadType),
 			NextStationType: nextStationType,
 			NextStation:     mainTask.DeviceID,
@@ -166,15 +194,6 @@ func (svc *Service) GenRollerTask(rollerBody vo.RollerModelBody) (bool, UpdateRo
 			ErrInfo:    fmt.Errorf("roller-midware err: respCode is %v", respCode),
 		}
 		return false, UpdateRollerTask{}, genTaskErrInfo
-	}
-
-	//不管请求成功与否,更新MainTask表中的RollerTaskFrom字段，都要在得到响应之后在更新，没有值则说明请求失败，没有响应;有值则说明，请求成功，子任务已生成. 如果后面由于其他子任务生成失败，导致这里重复生成的时候，就会根据RollerTaskFrom字段来判断是否已经生成过子任务了
-	if mainTask.RollerTaskFrom == "" {
-		mainTask.RollerTaskFrom = taskCode
-		err = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask)
-		if err != nil {
-			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
-		}
 	}
 
 	var updateRollerTask UpdateRollerTask

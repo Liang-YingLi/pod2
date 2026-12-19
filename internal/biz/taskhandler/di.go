@@ -33,9 +33,10 @@ type Service struct {
 	repair           *repair.Service
 	bountyPool       *sharebountypool.Service
 	taskCommitRepo   repo.SubtaskCommitRepo
+	taskCommandRepo  repo.TaskCommandRepo
 }
 
-func NewService(portRepo repo.PortRepo, rollerRepo repo.RollerRepo, bufferRepo repo.BufferRepo, lifterRepo repo.LifterRepo, lifterStatusRepo repo.LifterStatusRepo, mainTaskRepo repo.MainTaskRepo, tcsTaskRepo repo.TcsTaskRepo, workerRepo repo.WorkerRepo, rollerTaskRepo repo.RollerTaskRepo, repairAreaRepo repo.RepairAreaRepo, agvTaskRepo repo.AgvTaskRepo, timeLimitRepo repo.TimeLimitRepo, agvRepo repo.AgvRepo, bufferStatusRepo repo.BufferStatusRepo, rollerStatusRepo repo.RollerStatusRepo, roller *roller.Service, tcs *tcs.Service, rcs *rcs.Service, taskFSM taskfsm.StateMachine, repair *repair.Service, bountyPool *sharebountypool.Service, taskCommitRepo repo.SubtaskCommitRepo) *Service {
+func NewService(portRepo repo.PortRepo, rollerRepo repo.RollerRepo, bufferRepo repo.BufferRepo, lifterRepo repo.LifterRepo, lifterStatusRepo repo.LifterStatusRepo, mainTaskRepo repo.MainTaskRepo, tcsTaskRepo repo.TcsTaskRepo, workerRepo repo.WorkerRepo, rollerTaskRepo repo.RollerTaskRepo, repairAreaRepo repo.RepairAreaRepo, agvTaskRepo repo.AgvTaskRepo, timeLimitRepo repo.TimeLimitRepo, agvRepo repo.AgvRepo, bufferStatusRepo repo.BufferStatusRepo, rollerStatusRepo repo.RollerStatusRepo, roller *roller.Service, tcs *tcs.Service, rcs *rcs.Service, taskFSM taskfsm.StateMachine, repair *repair.Service, bountyPool *sharebountypool.Service, taskCommitRepo repo.SubtaskCommitRepo, taskCommandRepo repo.TaskCommandRepo) *Service {
 	return &Service{
 		portRepo:         portRepo,
 		rollerRepo:       rollerRepo,
@@ -59,5 +60,6 @@ func NewService(portRepo repo.PortRepo, rollerRepo repo.RollerRepo, bufferRepo r
 		repair:           repair,
 		bountyPool:       bountyPool,
 		taskCommitRepo:   taskCommitRepo,
+		taskCommandRepo:  taskCommandRepo,
 	}
 }

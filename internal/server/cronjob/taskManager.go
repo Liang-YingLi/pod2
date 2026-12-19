@@ -7,10 +7,12 @@ import (
 )
 
 func (svc *Service) TaskManager() {
+	svc.taskHandler.RecoverInterruptedTaskCommands()
 	for {
 		start := time.Now()
-		svc.taskHandler.CheckAndGenMidWareTask() // 生成中间件任务: 查询已分配AGV的主任务,分配AGV/Roller/TCS给任务  Dispatched --> AgvMoving
-		svc.taskHandler.SendDockingTaskAction()  // 发送对接任务动作: 检查AGV到达料口，对接任务执行  AgvMoving --> AgvArrived -->Docking
+		svc.taskHandler.CheckAndGenMidWareTask() // 生成阶段：并发创建 Roller/TCS，再创建 AGV，提交子任务
+		svc.taskHandler.SendDockingTaskAction()  // 对接阶段：并发下发 Roller/TCS 对接
+		svc.taskHandler.ProcessCancelCommands()  // 补偿阶段：重试取消命令
 		svc.taskHandler.CheckDockingStatus()     // 检查对接任务的完成状态: 更新其主任务MainTask的状态  Docking --> DockingCompleted
 		svc.taskHandler.SendTaskContinue()       // 发送任务继续动作: 即在对接完成后继续执行后面动作，离开料口。   DockingCompleted --> AgvContinue --> Finished
 

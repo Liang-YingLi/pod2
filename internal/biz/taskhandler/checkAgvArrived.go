@@ -21,7 +21,7 @@ import (
 	"pod2/utils/errmsg"
 )
 
-// SendDockingTaskAction 定时检查AGV已到达的任务，并下发对接任务，更新TCS和Pi任务状态
+// SendDockingTaskAction 遍历 AgvArrived 主任务：并发下发 Roller、TCS 的 agvArrived 对接，失败次数使用命令表的 attempts，都成功后推进 Docking。
 func (svc *Service) SendDockingTaskAction() {
 	mainTasks, err := svc.mainTaskRepo.GetMainTaskByStatus(global.AgvArrived)
 	if err != nil {
@@ -58,40 +58,139 @@ func (svc *Service) SendDockingTaskAction() {
 			mainTask.RepeatCount = 0
 		}
 
-		// 将对接任务并发发送至 TCS和 Pi
-		var (
-			wg           sync.WaitGroup
-			sttStatus    bool
-			tcsErrMsg    string
-			srtStatus    bool
-			rollerErrMsg string
-		)
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			sttStatus, tcsErrMsg = svc.tcs.SendTcsTaskToDocking(mainTask)
-		}()
-		go func() {
-			defer wg.Done()
-			srtStatus, rollerErrMsg = svc.roller.SendRollerTaskToDocking(mainTask)
-		}()
+		ctx := context.Background()
+		rollerCode := mainTask.RollerTaskID
+		if rollerCode == "" {
+			rollerCode = mainTask.RollerTaskFrom
+		}
+		tcsCode := mainTask.TcsTaskID
+		if tcsCode == "" {
+			tcsCode = mainTask.TcsTaskFrom
+		}
+		if rollerCode == "" || tcsCode == "" {
+			log.Logger.Errorf("Main task %s missing roller/tcs task code", mainTask.MainTaskID)
+			continue
+		}
+		commandTime := time.Now()
+		dockCommandList := []taskmodel.TaskCommand{
+			{
+				CommandKey:      mainTask.MainTaskID + ":" + taskmodel.TaskCommandActionDockRoller,
+				MainTaskID:      mainTask.MainTaskID,
+				Stage:           taskmodel.TaskCommandStageDock,
+				Action:          taskmodel.TaskCommandActionDockRoller,
+				TargetType:      "roller",
+				TargetID:        mainTask.RollerID,
+				IdempotencyCode: rollerCode,
+				Payload:         "",
+				Status:          taskmodel.TaskCommandStatusPending,
+				NextRetryAt:     commandTime,
+				CreatedAt:       commandTime,
+				UpdatedAt:       commandTime,
+			},
+			{
+				CommandKey:      mainTask.MainTaskID + ":" + taskmodel.TaskCommandActionDockTcs,
+				MainTaskID:      mainTask.MainTaskID,
+				Stage:           taskmodel.TaskCommandStageDock,
+				Action:          taskmodel.TaskCommandActionDockTcs,
+				TargetType:      "tcs",
+				TargetID:        mainTask.DeviceID,
+				IdempotencyCode: tcsCode,
+				Payload:         "",
+				Status:          taskmodel.TaskCommandStatusPending,
+				NextRetryAt:     commandTime,
+				CreatedAt:       commandTime,
+				UpdatedAt:       commandTime,
+			},
+		}
+		if err := svc.taskCommandRepo.CreateCommands(ctx, dockCommandList); err != nil {
+			log.Logger.Errorf("Create docking commands for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		savedCommands, err := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+		if err != nil {
+			log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, err)
+			continue
+		}
+		var rollerCommand, tcsCommand taskmodel.TaskCommand
+		var hasRoller, hasTcs bool
+		for _, command := range savedCommands {
+			if command.Stage != taskmodel.TaskCommandStageDock {
+				continue
+			}
+			switch command.Action {
+			case taskmodel.TaskCommandActionDockRoller:
+				rollerCommand, hasRoller = command, true
+			case taskmodel.TaskCommandActionDockTcs:
+				tcsCommand, hasTcs = command, true
+			}
+		}
+		rollerStatus := hasRoller && rollerCommand.Status == taskmodel.TaskCommandStatusSucceeded
+		tcsStatus := hasTcs && tcsCommand.Status == taskmodel.TaskCommandStatusSucceeded
+		rollerAttempts := rollerCommand.Attempts
+		tcsAttempts := tcsCommand.Attempts
+		var rollerErrMsg, tcsErrMsg error
+
+		var wg sync.WaitGroup
+		if !rollerStatus && hasRoller &&
+			rollerCommand.Attempts < taskmodel.TaskCommandDefaultMaxAttempts {
+			started, startErr := svc.taskCommandRepo.StartCommand(ctx, rollerCommand.ID, time.Now())
+			if startErr != nil {
+				log.Logger.Errorf("Start roller docking command %d failed: %v", rollerCommand.ID, startErr)
+			} else if started {
+				rollerAttempts++
+				wg.Add(1)
+				go func(cmd taskmodel.TaskCommand) {
+					defer wg.Done()
+					ok, message := svc.roller.SendRollerTaskToDocking(mainTask)
+					rollerStatus = ok
+					if ok {
+						if err := svc.taskCommandRepo.MarkCommandSucceeded(ctx, cmd.ID, ""); err != nil {
+							log.Logger.Errorf("Mark roller docking command %d succeeded failed: %v", cmd.ID, err)
+						}
+					} else {
+						rollerErrMsg = fmt.Errorf("roller docking failed: %s", message)
+						if err := svc.taskCommandRepo.MarkCommandRetry(ctx, cmd.ID, rollerErrMsg.Error(), time.Now()); err != nil {
+							log.Logger.Errorf("Mark roller docking command %d retry failed: %v", cmd.ID, err)
+						}
+					}
+				}(rollerCommand)
+			}
+		}
+		if !tcsStatus && hasTcs &&
+			tcsCommand.Attempts < taskmodel.TaskCommandDefaultMaxAttempts {
+			started, startErr := svc.taskCommandRepo.StartCommand(ctx, tcsCommand.ID, time.Now())
+			if startErr != nil {
+				log.Logger.Errorf("Start tcs docking command %d failed: %v", tcsCommand.ID, startErr)
+			} else if started {
+				tcsAttempts++
+				wg.Add(1)
+				go func(cmd taskmodel.TaskCommand) {
+					defer wg.Done()
+					ok, message := svc.tcs.SendTcsTaskToDocking(mainTask)
+					tcsStatus = ok
+					if ok {
+						if err := svc.taskCommandRepo.MarkCommandSucceeded(ctx, cmd.ID, ""); err != nil {
+							log.Logger.Errorf("Mark tcs docking command %d succeeded failed: %v", cmd.ID, err)
+						}
+					} else {
+						tcsErrMsg = fmt.Errorf("tcs docking failed: %s", message)
+						if err := svc.taskCommandRepo.MarkCommandRetry(ctx, cmd.ID, tcsErrMsg.Error(), time.Now()); err != nil {
+							log.Logger.Errorf("Mark tcs docking command %d retry failed: %v", cmd.ID, err)
+						}
+					}
+				}(tcsCommand)
+			}
+		}
 		wg.Wait()
 
-		if !sttStatus {
-			log.Logger.Errorf("There is an exception when sending the docking task to TCS:%s!\n", tcsErrMsg)
-		}
-		if sttStatus {
+		if tcsStatus {
 			if res, fireErr := svc.taskFSM.FireTcs(context.Background(), mainTask.TcsTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
 				log.Logger.Errorf("There is an exception in updating the docking status of the Port: %v! \n", fireErr)
 			} else if !res.Applied {
 				log.Logger.Warnf("tcs docking transition ignored for main task %s: %+v", mainTask.MainTaskID, res)
 			}
 		}
-
-		if !srtStatus {
-			log.Logger.Errorf("There is an exception when sending the docking task to Roller:%s!\n", rollerErrMsg)
-		}
-		if srtStatus {
+		if rollerStatus {
 			if res, fireErr := svc.taskFSM.FireRoller(context.Background(), mainTask.RollerTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
 				log.Logger.Errorf("There is an exception in updating the docking status of the Roller: %v! \n", fireErr)
 			} else if !res.Applied {
@@ -99,33 +198,37 @@ func (svc *Service) SendDockingTaskAction() {
 			}
 		}
 
-		if !sttStatus || !srtStatus {
-			mainTask.RepeatCount++
-			if err := svc.mainTaskRepo.UpdateMainTaskRepeatCount(mainTask.MainTaskID, mainTask.RepeatCount); err != nil {
-				log.Logger.Errorf("Failed to update the docking retry count for main task %s: %v", mainTask.MainTaskID, err)
-			}
-			if mainTask.RepeatCount > global.RepeatCount {
-				reason := fmt.Sprintf("对接下发失败，自动中断主任务：rollerErr=%s，tcsErr=%s", rollerErrMsg, tcsErrMsg)
-				svc.abortDockingTask(mainTask, !srtStatus, !sttStatus, reason)
-			} else {
-				log.Logger.Warnf("Docking failed for main task %s, roller=%v(%s), tcs=%v(%s), repeat %d/%d",
-					mainTask.MainTaskID, srtStatus, rollerErrMsg, sttStatus, tcsErrMsg,
-					mainTask.RepeatCount, global.RepeatCount+1)
+		if !rollerStatus || !tcsStatus {
+			rollerExhausted := !rollerStatus &&
+				(!hasRoller || rollerAttempts >= taskmodel.TaskCommandDefaultMaxAttempts)
+			tcsExhausted := !tcsStatus &&
+				(!hasTcs || tcsAttempts >= taskmodel.TaskCommandDefaultMaxAttempts)
+			if rollerExhausted || tcsExhausted {
+				latestCommands, loadErr := svc.taskCommandRepo.GetCommandsByMainTask(ctx, mainTask.MainTaskID)
+				if loadErr != nil {
+					log.Logger.Errorf("Get task commands for main task %s failed: %v", mainTask.MainTaskID, loadErr)
+					continue
+				}
+				failedActions := map[string]bool{}
+				if !rollerStatus {
+					failedActions[taskmodel.TaskCommandActionDockRoller] = true
+				}
+				if !tcsStatus {
+					failedActions[taskmodel.TaskCommandActionDockTcs] = true
+				}
+				reason := fmt.Sprintf("对接下发失败，自动中断主任务：rollerErr=%v，tcsErr=%v", rollerErrMsg, tcsErrMsg)
+				svc.abortTaskWithCompensation(mainTask, latestCommands, failedActions, reason)
 			}
 			continue
 		}
 
-		// 根据是否都成功发送对接任务给TCS和 Roller，来更新MainTask的status的值为：Docking
-		if sttStatus && srtStatus {
-			res, fireErr := svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvDockingStarted, map[string]interface{}{
-				"docking_start": time.Now(),
-				"repeat_count":  0,
-			})
-			if fireErr != nil {
-				log.Logger.Errorf("There is an exception when updating the main task status to Docking: %v! \n", fireErr)
-			} else if !res.Applied {
-				log.Logger.Warnf("main docking transition ignored for %s: %+v", mainTask.MainTaskID, res)
-			}
+		res, fireErr := svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvDockingStarted, map[string]interface{}{
+			"docking_start": time.Now(),
+		})
+		if fireErr != nil {
+			log.Logger.Errorf("There is an exception when updating the main task status to Docking: %v! \n", fireErr)
+		} else if !res.Applied {
+			log.Logger.Warnf("main docking transition ignored for %s: %+v", mainTask.MainTaskID, res)
 		}
 	}
 }

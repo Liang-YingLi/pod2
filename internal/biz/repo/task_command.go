@@ -43,10 +43,13 @@ type SubtaskTcsInput struct {
 }
 
 type SubtaskCommitInput struct {
-	MainTaskID string
-	Agv        SubtaskAgvInput
-	Roller     SubtaskRollerInput
-	Tcs        SubtaskTcsInput
+	MainTaskID     string
+	RcsUUID        string
+	RollerTaskFrom string
+	TcsTaskFrom    string
+	Agv            SubtaskAgvInput
+	Roller         SubtaskRollerInput
+	Tcs            SubtaskTcsInput
 }
 
 type SubtaskCommitStage string

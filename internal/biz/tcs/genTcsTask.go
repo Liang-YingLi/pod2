@@ -63,8 +63,51 @@ type UpdateTcsTask struct {
 	FinishFloors    taskmodel.FinishFloors `json:"finishFloors"` //哪一层。finish还是None
 }
 
+func NewTcsTaskCode(portBody vo.TcsModelBody) string {
+	return portBody.PortID + utils.GenerateRandomID(11)
+}
+
 // GenTcsTask PortID string, TaskType主任务类型
 func (svc *Service) GenTcsTask(portBody vo.TcsModelBody) (bool, UpdateTcsTask, vo.GenTaskErrInfo) {
+	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(portBody.MainTaskID)
+	if err != nil {
+		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
+	}
+
+	var taskCode string
+	if mainTask.TcsTaskFrom != "" {
+		taskCode = mainTask.TcsTaskFrom
+	} else {
+		taskCode = NewTcsTaskCode(portBody)
+	}
+
+	ok, data, errInfo := svc.sendTcsTask(mainTask, portBody, taskCode)
+	if !ok {
+		return false, UpdateTcsTask{}, errInfo
+	}
+	if mainTask.TcsTaskFrom == "" {
+		mainTask.TcsTaskFrom = taskCode
+		if err = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
+			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
+		}
+	}
+	return true, data, errInfo
+}
+
+func (svc *Service) GenTcsTaskWithCode(portBody vo.TcsModelBody, taskCode string) (bool, UpdateTcsTask, vo.GenTaskErrInfo) {
+	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(portBody.MainTaskID)
+	if err != nil {
+		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
+		return false, UpdateTcsTask{}, vo.GenTaskErrInfo{
+			ObjectType: portBody.DeviceType,
+			ObjectID:   portBody.DeviceID,
+			ErrInfo:    fmt.Errorf("tcs-midware err: %v", err),
+		}
+	}
+	return svc.sendTcsTask(mainTask, portBody, taskCode)
+}
+
+func (svc *Service) sendTcsTask(mainTask taskmodel.MainTask, portBody vo.TcsModelBody, taskCode string) (bool, UpdateTcsTask, vo.GenTaskErrInfo) {
 	log.Logger.Infof("============Start generating TCS tasks===============")
 	var err error
 	var url string
@@ -85,18 +128,6 @@ func (svc *Service) GenTcsTask(portBody vo.TcsModelBody) (bool, UpdateTcsTask, v
 		return false, UpdateTcsTask{}, genTaskErrInfo
 	}
 	log.Logger.Infof("send to tcs %s !\n", url)
-
-	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(portBody.MainTaskID)
-	if err != nil {
-		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
-	}
-
-	var taskCode string
-	if mainTask.TcsTaskFrom != "" {
-		taskCode = mainTask.TcsTaskFrom //表示不是第一次生成Tcs任务
-	} else {
-		taskCode = portBody.PortID + utils.GenerateRandomID(11) //表示是第一次生成Tcs任务
-	}
 
 	var reqValue map[string]interface{}
 	// 根据设备类型的不同，对应的参数列表不同
@@ -208,28 +239,26 @@ func (svc *Service) GenTcsTask(portBody vo.TcsModelBody) (bool, UpdateTcsTask, v
 		return false, UpdateTcsTask{}, genTaskErrInfo
 	}
 
-	if respCode != "0" { // 根据code的值来判断是否生成成功 0：成功 1-N：失败
-		log.Logger.Errorf("Generate Tcs Task  | Error: %s\n", getBody.Message)
-		genTaskErrInfo = vo.GenTaskErrInfo{
-			ObjectType: portBody.DeviceType,
-			ObjectID:   portBody.DeviceID,
-			ErrInfo:    fmt.Errorf("tcs-midware err: respCode is %v", respCode),
+	if respCode != "0" {
+		message := getBody.Message
+		if portBody.DeviceType == global.Lifter {
+			message = lifterReply.Message
 		}
-		return false, UpdateTcsTask{}, genTaskErrInfo
+		if !isTcsTaskAlreadyExists(respCode, message) {
+			log.Logger.Errorf("Generate Tcs Task  | Error: %s\n", message)
+			genTaskErrInfo = vo.GenTaskErrInfo{
+				ObjectType: portBody.DeviceType,
+				ObjectID:   portBody.DeviceID,
+				ErrInfo:    fmt.Errorf("tcs-midware err: respCode is %v", respCode),
+			}
+			return false, UpdateTcsTask{}, genTaskErrInfo
+		}
+		log.Logger.Infof("Generate TCS Task already exists: respCode=%s message=%s", respCode, message)
 	}
 	log.Logger.Infof("Generate TCS Task Success")
 
-	//不管请求成功与否,更新MainTask表中的TcsTaskFrom字段，都要在得到响应之后在更新，没有值则说明请求失败，没有响应;有值则说明，请求成功，子任务已生成
-	// 如果后面由于其他子任务生成失败，导致这里重复生成的时候，就会根据TcsTaskFrom字段来判断是否已经生成过子任务了
-	if mainTask.TcsTaskFrom == "" {
-		mainTask.TcsTaskFrom = taskCode
-		if err = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
-			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
-		}
-	}
-
 	var updateTcsTask = UpdateTcsTask{
-		TcsTaskCodeForm: mainTask.TcsTaskFrom,
+		TcsTaskCodeForm: taskCode,
 		MainTaskID:      portBody.MainTaskID,
 		DeviceID:        portBody.DeviceID,
 		DeviceType:      portBody.DeviceType,
@@ -239,4 +268,13 @@ func (svc *Service) GenTcsTask(portBody vo.TcsModelBody) (bool, UpdateTcsTask, v
 		FinishFloors:    portBody.FinishFloors,
 	}
 	return true, updateTcsTask, vo.GenTaskErrInfo{}
+}
+
+func isTcsTaskAlreadyExists(respCode string, message string) bool {
+	if respCode == "0" {
+		return false
+	}
+	lowerMessage := strings.ToLower(message)
+	return strings.Contains(message, "已存在") ||
+		strings.Contains(lowerMessage, "exist")
 }

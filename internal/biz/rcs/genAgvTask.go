@@ -37,8 +37,42 @@ type UpdateAgvTask struct {
 	// SubTaskID       string                     `json:"subTaskId"`  // 等同于AgvTaskCodeForm
 }
 
+func NewAgvTaskCode() string {
+	return utils.GenerateUUID()
+}
+
 // GenAgvTask 生成AGVTask 给RCS执行调度，返回AGVTaskID   positionCodePath(所有路径的集合)
 func (svc *Service) GenAgvTask(agvBody vo.AgvModelBody) (bool, UpdateAgvTask, vo.GenTaskErrInfo) {
+	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(agvBody.MainTaskID)
+	if err != nil {
+		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
+	}
+
+	var taskCode string
+	if mainTask.RcsUUID != "" {
+		taskCode = mainTask.RcsUUID
+	} else {
+		taskCode = NewAgvTaskCode()
+	}
+
+	ok, data, errInfo := svc.sendAgvTask(agvBody, taskCode)
+	if !ok {
+		return false, UpdateAgvTask{}, errInfo
+	}
+	if mainTask.RcsUUID == "" {
+		mainTask.RcsUUID = taskCode
+		if err = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
+			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
+		}
+	}
+	return true, data, errInfo
+}
+
+func (svc *Service) GenAgvTaskWithCode(agvBody vo.AgvModelBody, taskCode string) (bool, UpdateAgvTask, vo.GenTaskErrInfo) {
+	return svc.sendAgvTask(agvBody, taskCode)
+}
+
+func (svc *Service) sendAgvTask(agvBody vo.AgvModelBody, taskCode string) (bool, UpdateAgvTask, vo.GenTaskErrInfo) {
 	var err error
 	var genTaskErrInfo vo.GenTaskErrInfo
 	//重复任务检查
@@ -101,18 +135,7 @@ func (svc *Service) GenAgvTask(agvBody vo.AgvModelBody) (bool, UpdateAgvTask, vo
 		}
 	}
 
-	//解决由于MCS未更新RCS任务而导致RCS任务重复生成的问题
 	var reqCode = utils.GenReqCode()
-	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(agvBody.MainTaskID)
-	if err != nil {
-		log.Logger.Errorf("GetMainTaskByID  | Error: %s\n", err.Error())
-	}
-	var taskCode string
-	if mainTask.RcsUUID != "" {
-		taskCode = mainTask.RcsUUID //表示不是第一次生成任务
-	} else {
-		taskCode = utils.GenerateUUID() //表示是第一次生成任务
-	}
 
 	reqValue := map[string]interface{}{
 		"reqCode":          reqCode,
@@ -155,27 +178,34 @@ func (svc *Service) GenAgvTask(agvBody vo.AgvModelBody) (bool, UpdateAgvTask, vo
 	}
 	log.Logger.Infof("AGV run custom taskmodel | Return: %#v \n", getBody.Data)
 
-	if getBody.Code != "0" { // 0成功 1-N失败
-		log.Logger.Errorf("Generate Agv Task  | Error: %s\n", getBody.Message)
-		genTaskErrInfo = vo.GenTaskErrInfo{
-			ObjectType: global.Agv,
-			ObjectID:   agvBody.AgvCode,
-			ErrInfo:    fmt.Errorf("agvTask err: respCode is %v", getBody.Code),
+	agvTaskID := getBody.Data
+	if getBody.Code != "0" {
+		statuses, queryErr := svc.GetDeviceInfoByTaskCode([]string{taskCode})
+		if queryErr != nil || len(statuses) == 0 {
+			messageLower := strings.ToLower(getBody.Message)
+			alreadyExists := strings.Contains(getBody.Message, "已存在") ||
+				strings.Contains(messageLower, "already exist") ||
+				strings.Contains(messageLower, "exists")
+			if !alreadyExists {
+				log.Logger.Errorf("Generate Agv Task  | Error: %s\n", getBody.Message)
+				genTaskErrInfo = vo.GenTaskErrInfo{
+					ObjectType: global.Agv,
+					ObjectID:   agvBody.AgvCode,
+					ErrInfo:    fmt.Errorf("agvTask err: respCode is %v", getBody.Code),
+				}
+				return false, UpdateAgvTask{}, genTaskErrInfo
+			}
+		} else if statuses[0].TaskCode != "" {
+			agvTaskID = statuses[0].TaskCode
 		}
-		return false, UpdateAgvTask{}, genTaskErrInfo
+		log.Logger.Infof("Generate Agv Task already exists, taskCode=%s respCode=%s message=%s", taskCode, getBody.Code, getBody.Message)
 	}
-
-	//不管请求成功与否,更新MainTask表中的RcsUuid字段，都要在得到响应之后在更新，没有值则说明请求失败，没有响应;有值则说明，请求成功，子任务已生成
-	// 如果后面由于其他子任务生成失败，导致这里重复生成的时候，就会根据RcsUuid字段来判断是否已经生成过子任务了
-	if mainTask.RcsUUID == "" {
-		mainTask.RcsUUID = taskCode
-		if err = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask); err != nil {
-			log.Logger.Errorf("Update MainTask RcsUUID | Error: %s\n", err.Error())
-		}
+	if agvTaskID == "" {
+		agvTaskID = taskCode
 	}
 
 	var updateAgvTask UpdateAgvTask
-	updateAgvTask.AgvTaskCodeForm = getBody.Data
+	updateAgvTask.AgvTaskCodeForm = agvTaskID
 	updateAgvTask.TaskType = agvBody.TaskType
 	updateAgvTask.AgvCode = agvBody.AgvCode
 	updateAgvTask.RcsStartTime = time.Now()
