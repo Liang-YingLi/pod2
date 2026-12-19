@@ -142,7 +142,7 @@ var (
 		EvSubtaskCreateFailedResolved: {from: []string{taskstatus.FailCreateSubTasks}, to: taskstatus.Failed},
 		EvDispatchTimeout:             {from: []string{taskstatus.Raw, taskstatus.AgvDispatched}, to: taskstatus.Failed},
 		EvAgvArrived:                  {from: []string{taskstatus.AgvMoving}, to: taskstatus.AgvArrived},
-		EvAgvMovingTimeout:            {from: mainStates, to: taskstatus.Failed},
+		EvAgvMovingTimeout:            {from: []string{taskstatus.AgvMoving}, to: taskstatus.Failed},
 		EvRcsTaskCancelled: {
 			from: statesExcept(mainStates, taskstatus.Failed, taskstatus.MainTaskFinished, taskstatus.MaintaskRCSCancel, taskstatus.MainTaskFrontCancel),
 			to:   taskstatus.MaintaskRCSCancel,
@@ -186,7 +186,7 @@ var (
 
 	deviceTransitions = map[Event]transitionRule{
 		EvDockingStarted:    {from: []string{taskstatus.DeviceTaskStatus4Ready}, to: taskstatus.Docking},
-		EvAllFloorsFinished: {from: deviceStates, to: taskstatus.DockingCompleted},
+		EvAllFloorsFinished: {from: []string{taskstatus.DeviceTaskStatus4Ready, taskstatus.Docking}, to: taskstatus.DockingCompleted},
 		EvContinueCompleted: {from: statesExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished), to: taskstatus.DeviceTaskStatus4Finished},
 		EvAbortedFinished:   {from: statesExcept(deviceStates, taskstatus.DeviceTaskStatus4Finished), to: taskstatus.DeviceTaskStatus4Finished},
 		EvCancelled:         {from: statesExcept(deviceStates, taskstatus.Failed), to: taskstatus.Failed},
@@ -239,6 +239,11 @@ func Next(entity Entity, from string, event Event) (string, bool) {
 func IsIgnoredNoop(event Event, from string) bool {
 	target, ok := ignoredNoopTargets[event]
 	return ok && from == target
+}
+
+// AcceptsDeviceDocking 判断主任务是否仍允许设备完成对接。
+func AcceptsDeviceDocking(mainStatus string) bool {
+	return mainStatus == taskstatus.AgvArrived || mainStatus == taskstatus.Docking
 }
 
 // Succeeded 表示迁移已经生效，或重复事件命中了终态空操作。

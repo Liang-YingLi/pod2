@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Characterization tests for callback/timeout race conditions.
-
-These tests intentionally assert the CURRENT business behavior (including the
-known anomalous states) because the product rules are not being changed in this
-session. When the behavior is fixed, update the expected observations here.
-"""
+"""Regression tests for callback/timeout boundary behavior."""
 from __future__ import annotations
 
 import argparse
@@ -29,7 +24,7 @@ MAIN_FIELDS = (
     "tcs_task_id", "roller_task_id", "port_id",
 )
 TCS_FIELDS = ("tcs_task_id", "device_id", "port_id", "port_task_status")
-ROLLER_FIELDS = ("roller_task_id", "roller_task_status")
+ROLLER_FIELDS = ("roller_task_id", "roller_id", "roller_task_status")
 AGV_TASK_FIELDS = ("agv_task_id", "agv_code", "task_status", "arrival_time")
 
 
@@ -185,6 +180,23 @@ def send_late_buffer_callback(main_row: dict, tcs_row: dict) -> None:
     })
 
 
+def send_late_roller_callback(roller_row: dict) -> None:
+    for floor in ("1", "2"):
+        api_post("/api/v1/mcs/notify/deviceTaskCallback", {
+            "reqCode": _req_code("race-late-roller"),
+            "reqTime": _now_text(),
+            "deviceType": "01",
+            "deviceId": str(roller_row.get("roller_id") or "01"),
+            "param": {
+                "floor": floor,
+                "loadType": "1",
+                "taskCode": str(roller_row.get("roller_task_id") or ""),
+                "taskStatus": "7",
+                "productStatus": "1",
+            },
+        })
+
+
 def send_agv_arrival(agv_task: dict) -> None:
     task_code = str(agv_task.get("agv_task_id") or "")
     position_code = _agv_position_code(task_code)
@@ -239,8 +251,8 @@ def _wait_finished_main() -> dict:
 
 
 def test_duplicate_callback_after_finished() -> dict:
-    """Late duplicate device callback after main/subtask Finished."""
-    with EdgeEnv(duplicate_callback_after_finish_delay=3.0):
+    """Late device callbacks after main/subtask Finished must be ignored."""
+    with EdgeEnv():
         submit_buffer01_fd2()
         main = _wait_finished_main()
         common.wait_until(
@@ -250,20 +262,18 @@ def test_duplicate_callback_after_finished() -> dict:
         )
         tcs_before = latest_tcs()
         roller_before = latest_roller()
-        common.wait_until(
-            lambda: latest_tcs().get("port_task_status") == "DockingCompleted",
-            timeout=12, description="late duplicate callback",
-        )
+        send_late_buffer_callback(main, tcs_before)
+        send_late_roller_callback(roller_before)
         main_after = latest_main()
         tcs_after = latest_tcs()
         roller_after = latest_roller()
         check(tcs_before.get("port_task_status") == "Finished", "TCS was not Finished before duplicate")
         check(roller_before.get("roller_task_status") == "Finished", "roller was not Finished before duplicate")
         check(main_after.get("status") == "Finished", "main task did not stay Finished")
-        check(tcs_after.get("port_task_status") == "DockingCompleted",
-              "current behavior changed: TCS no longer reverts to DockingCompleted")
+        check(tcs_after.get("port_task_status") == "Finished",
+              "late callback changed TCS out of Finished")
         check(roller_after.get("roller_task_status") == "Finished",
-              "roller subtask changed unexpectedly")
+              "late callback changed roller out of Finished")
         return {
             "before": {"main": main.get("status"), "tcs": tcs_before.get("port_task_status"),
                        "roller": roller_before.get("roller_task_status")},
@@ -273,19 +283,23 @@ def test_duplicate_callback_after_finished() -> dict:
 
 
 def test_docking_timeout_then_late_device_success() -> dict:
-    """Docking timeout wins, then a delayed device success updates subtasks."""
-    with EdgeEnv(device_callback_delay=4.0):
+    """Docking timeout wins; late device success must not complete subtasks."""
+    with EdgeEnv(device_callback_delay=20.0):
         set_time_limit("2", "0")
         submit_buffer01_fd2()
-        common.wait_until(
-            lambda: (latest_main().get("status") == "24"
-                     and latest_tcs().get("port_task_status") == "DockingCompleted"
-                     and latest_roller().get("roller_task_status") == "DockingCompleted"),
-            timeout=30, description="main DockingTimeOut with completed subtasks",
+        main = common.wait_until(
+            lambda: (row if (row := latest_main()).get("status") == "24" else None),
+            timeout=30, description="main DockingTimeOut",
         )
-        main = latest_main()
-        tcs = latest_tcs()
-        roller = latest_roller()
+        tcs_before = latest_tcs()
+        roller_before = latest_roller()
+        check(tcs_before.get("port_task_status") != "DockingCompleted",
+              "TCS completed before the late callback")
+        send_late_buffer_callback(main, tcs_before)
+        send_late_roller_callback(roller_before)
+        main_after = latest_main()
+        tcs_after = latest_tcs()
+        roller_after = latest_roller()
         agv_task = _by_code("agv_task", "agv_task_id", main.get("agv_task_id", ""), AGV_TASK_FIELDS)
         agv_lock = common.mysql_scalar(
             f"SELECT `lock` FROM agv WHERE agv_id='{str(main.get('agv_id') or '').replace(chr(39), chr(39)*2)}'"
@@ -293,15 +307,20 @@ def test_docking_timeout_then_late_device_success() -> dict:
         worker_status = common.mysql_scalar(
             f"SELECT status FROM worker WHERE agv_id='{str(main.get('agv_id') or '').replace(chr(39), chr(39)*2)}'"
         )
-        check(main.get("status") == "24", "main task is not DockingTimeOut")
-        check(tcs.get("port_task_status") == "DockingCompleted", "TCS is not DockingCompleted")
-        check(roller.get("roller_task_status") == "DockingCompleted", "roller is not DockingCompleted")
+        check(main_after.get("status") == "24", "main task is not DockingTimeOut")
+        check(tcs_after.get("port_task_status") == tcs_before.get("port_task_status"),
+              "late callback changed TCS status")
+        check(roller_after.get("roller_task_status") == roller_before.get("roller_task_status"),
+              "late callback changed roller status")
         check(agv_task.get("task_status") == "AgvArrived", "agv task is not AgvArrived")
         check(agv_lock == "1", "AGV is not locked")
         check(worker_status == "Working", "worker is not Working")
         return {
-            "main": main.get("status"), "tcs": tcs.get("port_task_status"),
-            "roller": roller.get("roller_task_status"),
+            "main": main_after.get("status"),
+            "tcs_before": tcs_before.get("port_task_status"),
+            "tcs_after": tcs_after.get("port_task_status"),
+            "roller_before": roller_before.get("roller_task_status"),
+            "roller_after": roller_after.get("roller_task_status"),
             "agv_task": agv_task.get("task_status"),
             "agv_lock": agv_lock, "worker": worker_status,
         }
@@ -332,18 +351,15 @@ def test_cancel_after_timeout_then_late_device_success() -> dict:
         cancelled_roller = roller_by_code(roller_code)
         check(cancelled.get("status") == "Failed", "main task was not cancelled")
         send_late_buffer_callback(cancelled, cancelled_tcs)
-        common.wait_until(
-            lambda: tcs_by_code(tcs_code).get("port_task_status") == "DockingCompleted",
-            timeout=5, description="late success after cancel",
-        )
+        send_late_roller_callback(cancelled_roller)
         after_main = main_by_id(main_id)
         after_tcs = tcs_by_code(tcs_code)
         after_roller = roller_by_code(roller_code)
         check(after_main.get("status") == "Failed", "main task changed after late callback")
-        check(after_tcs.get("port_task_status") == "DockingCompleted",
-              "current behavior changed: late callback no longer updates TCS")
+        check(after_tcs.get("port_task_status") == "Failed",
+              "late callback changed TCS out of Failed")
         check(after_roller.get("roller_task_status") == "Failed",
-              "roller subtask changed unexpectedly")
+              "late callback changed roller out of Failed")
         return {
             "after_cancel": {"main": cancelled.get("status"),
                              "tcs": cancelled_tcs.get("port_task_status"),
@@ -368,10 +384,9 @@ def test_moving_timeout_then_late_agv_arrival() -> dict:
         )
         main = main_by_id(main_id)
         agv_task_id = str(main.get("agv_task_id") or "")
-        agv_task = _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS)
         common.wait_until(
-            lambda: _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS),
-            timeout=5, description="agv task creation",
+            lambda: _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS).get("task_status") == "Failed",
+            timeout=15, description="agv task timeout cleanup",
         )
         agv_task = _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS)
         before = {"main": main.get("status"), "agv_task": agv_task.get("task_status")}
@@ -395,7 +410,7 @@ def test_moving_timeout_then_late_agv_arrival() -> dict:
 
 
 def test_moving_timeout_vs_arrival_overlap() -> dict:
-    """AGV arrival is handled while an AgvMoving timeout is waiting on RCS cancel."""
+    """Arrival received after the timeout claims the main task must be ignored."""
     with EdgeEnv():
         configure_rcs(auto_arrive=False, cancel_delay=5)
         set_time_limit("1", "0")
@@ -403,9 +418,8 @@ def test_moving_timeout_vs_arrival_overlap() -> dict:
         main_id = common.wait_until(lambda: first_main_id() or None, timeout=10,
                                     description="main task creation")
         common.wait_until(
-            lambda: (main_by_id(main_id).get("status") == "AgvMoving"
-                     and main_by_id(main_id).get("agv_task_id")),
-            timeout=25, description="main AgvMoving",
+            lambda: main_by_id(main_id).get("agv_task_id") or None,
+            timeout=25, description="main task with agv task",
         )
         main = main_by_id(main_id)
         agv_task_id = str(main.get("agv_task_id") or "")
@@ -416,26 +430,28 @@ def test_moving_timeout_vs_arrival_overlap() -> dict:
             ),
             timeout=15, interval=0.1, description="RCS cancel in progress",
         )
+        main_after_claim = main_by_id(main_id)
+        check(main_after_claim.get("status") == "Failed",
+              "timeout did not claim the main task before cancelling RCS")
         agv_task = _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS)
         send_agv_arrival(agv_task)
-        seen_arrived = common.wait_until(
-            lambda: main_by_id(main_id).get("status") == "AgvArrived",
-            timeout=3, interval=0.1, description="arrival accepted during timeout cancellation",
-        )
+        time.sleep(0.5)
+        main_after_arrival = main_by_id(main_id)
+        check(main_after_arrival.get("status") == "Failed",
+              "arrival was accepted after timeout claimed the main task")
         common.wait_until(
-            lambda: main_by_id(main_id).get("status") == "Failed",
-            timeout=15, description="timeout overwrites the accepted arrival",
+            lambda: _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS).get("task_status") == "Failed",
+            timeout=15, description="timeout cleanup",
         )
         final_main = main_by_id(main_id)
         final_agv_task = _by_code("agv_task", "agv_task_id", agv_task_id, AGV_TASK_FIELDS)
         agv_lock = common.mysql_scalar(
             f"SELECT `lock` FROM agv WHERE agv_id='{str(main.get('agv_id') or '').replace(chr(39), chr(39)*2)}'"
         )
-        check(seen_arrived, "arrival callback was not handled while timeout was in flight")
         check(final_main.get("status") == "Failed", "final main status is not Failed")
         check(agv_lock == "1", "AGV was not left locked")
         return {
-            "observed_transition": "AgvMoving -> AgvArrived -> Failed",
+            "arrival_after_timeout": "ignored",
             "final_main": final_main.get("status"),
             "final_agv_task": final_agv_task.get("task_status"),
             "agv_lock": agv_lock,
@@ -470,11 +486,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             observations = TESTS[name]()
             result = {"name": name, "passed": True, "seconds": round(time.time() - started, 2),
-                      "observations": observations, "kind": "current_behavior_known_issue"}
+                      "observations": observations, "kind": "target_behavior"}
             print("PASS", flush=True)
         except Exception as exc:  # noqa: BLE001
             result = {"name": name, "passed": False, "seconds": round(time.time() - started, 2),
-                      "error": str(exc), "kind": "current_behavior_known_issue"}
+                      "error": str(exc), "kind": "target_behavior"}
             print(f"FAIL: {exc}", flush=True)
         results.append(result)
 
@@ -482,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"RESULT: {passed}/{len(results)} passed")
     report = {
         "started_at": datetime.now().isoformat(timespec="seconds"),
-        "kind": "current_behavior_known_issue",
+        "kind": "target_behavior",
         "results": results,
     }
     if args.report:

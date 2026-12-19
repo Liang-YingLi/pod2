@@ -29,8 +29,9 @@ func TestMainMachineTransitions(t *testing.T) {
 		{"DockingCompleted", EvContinue, "AgvContinue", true},
 		{"DockingCompleted", EvMoveToRepair, "AgvMovingToRepair", true},
 		{"AgvContinue", EvContinueCompleted, "Finished", true},
-		{"AgvArrived", EvAgvMovingTimeout, "Failed", true},
-		{"Finished", EvAgvMovingTimeout, "Failed", true},
+		{"AgvMoving", EvAgvMovingTimeout, "Failed", true},
+		{"AgvArrived", EvAgvMovingTimeout, "", false},
+		{"Finished", EvAgvMovingTimeout, "", false},
 		{"24", EvDockingTimeoutRaceFinished, "Finished", true},
 		{"Failed", EvFrontEndCancel, "frontCancel", true},
 		{"Finished", EvFrontEndCancel, "frontCancel", true},
@@ -101,9 +102,11 @@ func TestRollerAndTcsMachinesShareRules(t *testing.T) {
 			ok    bool
 		}{
 			{"Ready", EvDockingStarted, "Docking", true},
+			{"Ready", EvAllFloorsFinished, "DockingCompleted", true},
 			{"Docking", EvAllFloorsFinished, "DockingCompleted", true},
-			{"Finished", EvAllFloorsFinished, "DockingCompleted", true},
-			{"Failed", EvAllFloorsFinished, "DockingCompleted", true},
+			{"DockingCompleted", EvAllFloorsFinished, "", false},
+			{"Finished", EvAllFloorsFinished, "", false},
+			{"Failed", EvAllFloorsFinished, "", false},
 			{"DockingCompleted", EvContinueCompleted, "Finished", true},
 			{"Finished", EvCancelled, "Failed", true},
 			{"Failed", EvAbortedFinished, "Finished", true},
@@ -114,6 +117,28 @@ func TestRollerAndTcsMachinesShareRules(t *testing.T) {
 			if ok != tc.ok || got != tc.want {
 				t.Errorf("%s Next(%q, %q) = (%q, %v), want (%q, %v)", name, tc.from, tc.event, got, ok, tc.want, tc.ok)
 			}
+		}
+	}
+}
+
+func TestAcceptsDeviceDocking(t *testing.T) {
+	for _, status := range []string{taskstatus.AgvArrived, taskstatus.Docking} {
+		if !AcceptsDeviceDocking(status) {
+			t.Errorf("AcceptsDeviceDocking(%q) = false, want true", status)
+		}
+	}
+	for _, status := range []string{
+		taskstatus.Raw,
+		taskstatus.AgvMoving,
+		taskstatus.DockingCompleted,
+		taskstatus.MainTaskFinished,
+		taskstatus.Failed,
+		taskstatus.DockingTimeOut,
+		taskstatus.MainTaskFrontCancel,
+		taskstatus.MaintaskRCSCancel,
+	} {
+		if AcceptsDeviceDocking(status) {
+			t.Errorf("AcceptsDeviceDocking(%q) = true, want false", status)
 		}
 	}
 }

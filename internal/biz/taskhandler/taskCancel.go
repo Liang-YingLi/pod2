@@ -1,6 +1,7 @@
 package taskhandler
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
@@ -92,6 +93,17 @@ func (svc *Service) AutoTaskCancel() {
 
 			log.Logger.Infof("Task:%v timed out! Cancel subtask, main task, unlock port only", mainTask)
 
+			mainTask.CancelReason = fmt.Sprintf("Timeout, automatically cancel the main task: mainTask.Status = %v", mainTask.Status)
+			res, fireErr := svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvAgvMovingTimeout, map[string]interface{}{"cancel_reason": mainTask.CancelReason})
+			if fireErr != nil {
+				log.Logger.Errorf("Failed to update the main task status to Failed: %v", fireErr)
+				continue
+			}
+			if !res.Applied {
+				log.Logger.Warnf("main task moving-timeout transition ignored: %+v", res)
+				continue
+			}
+
 			agvTask, _ := svc.agvTaskRepo.GetAgvTaskByMainTaskID(mainTask.MainTaskID)
 			if agvTask.TaskStatus != global.Failed { // 取消RCS任务
 				if err = svc.rcs.CancelRcsTask(mainTask.AgvTaskID); err != nil {
@@ -102,21 +114,15 @@ func (svc *Service) AutoTaskCancel() {
 			if agvTask.TaskStatus != global.Failed { // 取消子任务
 				if flag := svc.CancelSubtasks(mainTask); !flag {
 					log.Logger.Errorf("CancelSubtasks err: CancelSubtasks err!")
-					continue
 				}
 			}
 
 			// 给roller发送报警
 			if err = svc.roller.SendRollerWarningAlarm(mainTask.RollerID, "0000000000000010", "0000000000000000"); err != nil {
 				log.Logger.Errorf("An alarm for AGV movement timeout has been sent err: %v \n ", err)
-				continue
 			}
 
-			//更新主任务状态
-			mainTask.CancelReason = fmt.Sprintf("Timeout, automatically cancel the main task: mainTask.Status = %v", mainTask.Status)
-			if !svc.fireMainEvent(&mainTask, taskfsm.EvAgvMovingTimeout, map[string]interface{}{"cancel_reason": mainTask.CancelReason}) {
-				continue
-			}
+			res.ApplyMain(&mainTask)
 
 			// 仅解锁port，agv的解锁，需人工现场到roller点击"异常排除"摁键
 			port, _ := svc.portRepo.GetPortByPortID(mainTask.PortID)

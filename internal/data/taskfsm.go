@@ -18,16 +18,17 @@ type TaskStateMachine struct {
 }
 
 type taskTable struct {
-	table       string
-	idField     string
-	statusField string
+	table         string
+	idField       string
+	statusField   string
+	parentIDField string
 }
 
 var taskTables = map[taskfsm.Entity]taskTable{
 	taskfsm.EntityMain:   {table: "main_task", idField: "main_task_id", statusField: "status"},
 	taskfsm.EntityAgv:    {table: "agv_task", idField: "agv_task_id", statusField: "task_status"},
-	taskfsm.EntityRoller: {table: "roller_task", idField: "roller_task_id", statusField: "roller_task_status"},
-	taskfsm.EntityTcs:    {table: "tcs_task", idField: "tcs_task_id", statusField: "port_task_status"},
+	taskfsm.EntityRoller: {table: "roller_task", idField: "roller_task_id", statusField: "roller_task_status", parentIDField: "main_task_id"},
+	taskfsm.EntityTcs:    {table: "tcs_task", idField: "tcs_task_id", statusField: "port_task_status", parentIDField: "main_task_id"},
 }
 
 func NewTaskStateMachine(database *gorm.DB) taskfsm.StateMachine {
@@ -60,7 +61,7 @@ func (s *TaskStateMachine) fireTransaction(ctx context.Context, entity taskfsm.E
 	return result, err
 }
 
-// fire 在事务内锁定任务行，确认当前状态允许该事件后，用当前状态做条件更新。
+// fire 在事务内锁定任务行，并在需要时锁定父主任务行，确认允许后按当前状态做条件更新。
 func fire(tx *gorm.DB, entity taskfsm.Entity, id string, event taskfsm.Event, fields map[string]interface{}) (taskfsm.Result, error) {
 	meta, ok := taskTables[entity]
 	if !ok {
@@ -68,8 +69,15 @@ func fire(tx *gorm.DB, entity taskfsm.Entity, id string, event taskfsm.Event, fi
 	}
 
 	var current string
-	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = ? FOR UPDATE", meta.statusField, meta.table, meta.idField)
-	if err := tx.Raw(query, id).Row().Scan(&current); err != nil {
+	var parentTaskID string
+	selectFields := meta.statusField
+	scanTargets := []interface{}{&current}
+	if meta.parentIDField != "" {
+		selectFields += ", " + meta.parentIDField
+		scanTargets = append(scanTargets, &parentTaskID)
+	}
+	query := fmt.Sprintf("SELECT %s FROM %s WHERE %s = ? FOR UPDATE", selectFields, meta.table, meta.idField)
+	if err := tx.Raw(query, id).Row().Scan(scanTargets...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return taskfsm.Result{Entity: entity.String(), TaskID: id, Event: event}, repo.ErrNotFound
 		}
@@ -81,6 +89,23 @@ func fire(tx *gorm.DB, entity taskfsm.Entity, id string, event taskfsm.Event, fi
 	if !ok {
 		result.Ignored = true
 		return result, nil
+	}
+	if event == taskfsm.EvAllFloorsFinished && meta.parentIDField != "" {
+		if parentTaskID == "" {
+			result.Ignored = true
+			return result, nil
+		}
+		var mainStatus string
+		if err := tx.Raw("SELECT status FROM main_task WHERE main_task_id = ? FOR UPDATE", parentTaskID).Row().Scan(&mainStatus); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return result, repo.ErrNotFound
+			}
+			return result, err
+		}
+		if !taskfsm.AcceptsDeviceDocking(mainStatus) {
+			result.Ignored = true
+			return result, nil
+		}
 	}
 
 	updates := map[string]interface{}{

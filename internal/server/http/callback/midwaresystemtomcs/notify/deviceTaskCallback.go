@@ -46,6 +46,12 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 		if rollerTask.RollerTaskID == "" {
 			log.Logger.Errorf("The task number sent by roller is empty, rollerTaskInfo = %v", rollerTaskInfo)
 		}
+		if rollerTask.RollerTaskID == "" || !svc.canHandleDeviceCallback(rollerTask.MainTaskID, rollerTask.RollerTaskStatus) {
+			log.Logger.Warnf("ignore roller task callback: task=%s status=%s main=%s",
+				rollerTask.RollerTaskID, rollerTask.RollerTaskStatus, rollerTask.MainTaskID)
+			httpresp.Success(c, dto.ResponseData{TaskStatus: rollerTaskInfo.TaskStatus})
+			return
+		}
 
 		// 任务状态=7时，才更新数据库
 		if rollerTaskInfo.TaskStatus == "7" {
@@ -114,6 +120,12 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 		if bufferTask.MainTaskID == "" {
 			log.Logger.Errorf("The buffer task order number is not queried. Procedure, bufferTaskInfo= %v", bufferTaskInfo)
 		}
+		if bufferTask.TcsTaskID == "" || !svc.canHandleDeviceCallback(bufferTask.MainTaskID, bufferTask.PortTaskStatus) {
+			log.Logger.Warnf("ignore buffer task callback: task=%s status=%s main=%s",
+				bufferTask.TcsTaskID, bufferTask.PortTaskStatus, bufferTask.MainTaskID)
+			httpresp.Success(c, dto.ResponseData{TaskStatus: bufferTaskInfo.TaskStatus})
+			return
+		}
 
 		// 判断任务状态，只有状态值为7时才更新任务状态为 DockingCompleted
 		if bufferTaskInfo.TaskStatus == "7" {
@@ -162,6 +174,12 @@ func (svc *Handler) DeviceTaskCallback(c *gin.Context) {
 		}
 		if lifterTask.MainTaskID == "" {
 			log.Logger.Errorf("The TaskCode of lifterTaskInfo is empty,lifterTaskInfo = %v", lifterTaskInfo)
+		}
+		if lifterTask.TcsTaskID == "" || !svc.canHandleDeviceCallback(lifterTask.MainTaskID, lifterTask.PortTaskStatus) {
+			log.Logger.Warnf("ignore lifter task callback: task=%s status=%s main=%s",
+				lifterTask.TcsTaskID, lifterTask.PortTaskStatus, lifterTask.MainTaskID)
+			httpresp.Success(c, dto.ResponseData{TaskStatus: lifterTaskInfo.TaskStatus})
+			return
 		}
 
 		// 更新lifterTask.TaskStatus
@@ -232,4 +250,18 @@ func (svc *Handler) GetRollerFloorsByMainTask(rollerTask taskmodel.RollerTask, r
 	}
 
 	return roller.Floors
+}
+
+func (svc *Handler) canHandleDeviceCallback(mainTaskID, taskStatus string) bool {
+	if mainTaskID == "" {
+		return false
+	}
+	mainTask, err := svc.mainTaskRepo.GetMainTaskByID(mainTaskID)
+	if err != nil || mainTask.MainTaskID == "" {
+		return false
+	}
+	if !taskfsm.AcceptsDeviceDocking(mainTask.Status) {
+		return false
+	}
+	return taskStatus == global.DeviceTaskStatus4Ready || taskStatus == global.Docking
 }
