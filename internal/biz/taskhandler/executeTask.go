@@ -4,33 +4,50 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"pod2/internal/biz/repo"
+	"pod2/internal/biz/roller"
+	"pod2/internal/biz/tcs"
 	"pod2/internal/model/vo"
 	"pod2/log"
 )
 
 func (svc *Service) Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBody, portBody vo.TcsModelBody) (bool, vo.GenTaskErrInfo) {
-	// 1 生成 Roller任务, 向 roller_task 数据库新增 ,并设置状态：Ready。返回成功与否
-	var genTaskErrInfo vo.GenTaskErrInfo
-	rollerTaskStatus, updateRollerTaskData, genTaskErrInfo := svc.roller.GenRollerTask(rollerBody)
+	var (
+		wg                   sync.WaitGroup
+		rollerTaskStatus     bool
+		updateRollerTaskData roller.UpdateRollerTask
+		rollerErrInfo        vo.GenTaskErrInfo
+		tcsTaskStatus        bool
+		updateTcsTaskData    tcs.UpdateTcsTask
+		tcsErrInfo           vo.GenTaskErrInfo
+	)
+
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		rollerTaskStatus, updateRollerTaskData, rollerErrInfo = svc.roller.GenRollerTask(rollerBody)
+	}()
+	go func() {
+		defer wg.Done()
+		tcsTaskStatus, updateTcsTaskData, tcsErrInfo = svc.tcs.GenTcsTask(portBody)
+	}()
+	wg.Wait()
+
 	if !rollerTaskStatus {
 		log.Logger.Errorf("-------------Failed to generate the Roller task-------------------")
-		return false, genTaskErrInfo
+		return false, rollerErrInfo
 	}
-
-	// 2 生成 Tcs任务, , 向 tcs_task 新增，并设置状态：Ready。返回成功与否
-	tcsTaskStatus, updateTcsTaskData, genTaskErrInfo := svc.tcs.GenTcsTask(portBody)
 	if !tcsTaskStatus {
 		log.Logger.Errorf("-------------Failed to generate the Tcs task-------------------")
-		return false, genTaskErrInfo
+		return false, tcsErrInfo
 	}
 
-	// 3 判断当前分配的AGV是否可移动 生成 AGV任务，返回成功与否
-	agvTaskStatus, updateAgvTaskData, genTaskErrInfo := svc.rcs.GenAgvTask(agvBody)
+	agvTaskStatus, updateAgvTaskData, agvErrInfo := svc.rcs.GenAgvTask(agvBody)
 	if !agvTaskStatus {
 		log.Logger.Errorf("-------------Failed to generate the Agv task.-------------------")
-		return false, genTaskErrInfo
+		return false, agvErrInfo
 	}
 
 	svc.rcs.CancelIdleScheduleAgvTask(agvBody)
@@ -90,5 +107,5 @@ func (svc *Service) Execute(agvBody vo.AgvModelBody, rollerBody vo.RollerModelBo
 		return false, vo.GenTaskErrInfo{ErrInfo: errInfo}
 	}
 
-	return true, genTaskErrInfo
+	return true, vo.GenTaskErrInfo{}
 }

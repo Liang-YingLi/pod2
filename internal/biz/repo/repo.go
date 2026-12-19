@@ -108,6 +108,7 @@ type MainTaskRepo interface {
 	GetMainTasksByPortID(PortID string) ([]taskmodel.MainTask, error)
 	GetMainTasksByPortIDForUpdate(portID string) ([]taskmodel.MainTask, error)
 	UpdateMainTaskTODB(mainTask taskmodel.MainTask) error
+	UpdateMainTaskRepeatCount(mainTaskID string, repeatCount int) error
 	Delete(mainTask taskmodel.MainTask) error
 	CheckMainTaskExistByID(MainTaskID string) (bool, error)
 	GetTaskIDsWithRawStatus() ([]string, error)

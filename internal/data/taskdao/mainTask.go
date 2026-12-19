@@ -211,6 +211,19 @@ func (maintaskdao *Maintaskdao) UpdateMainTaskTODB(mainTask taskmodel.MainTask) 
 	return nil
 }
 
+func (maintaskdao *Maintaskdao) UpdateMainTaskRepeatCount(mainTaskID string, repeatCount int) error {
+	if err := maintaskdao.DB.Model(&taskmodel.MainTask{}).
+		Where("main_task_id = ?", mainTaskID).
+		Updates(map[string]interface{}{
+			"repeat_count": repeatCount,
+			"update_time":  time.Now(),
+		}).Error; err != nil {
+		return err
+	}
+
+	return nil
+}
+
 // db.Unscoped().Delete(&order)  硬删除
 func (maintaskdao *Maintaskdao) Delete(mainTask taskmodel.MainTask) error {
 	result := maintaskdao.DB.Unscoped().Delete(&mainTask)

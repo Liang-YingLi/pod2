@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"pod2/global"
@@ -54,13 +55,30 @@ func (svc *Service) SendDockingTaskAction() {
 			if isRegen := svc.regenMidwareTask(mainTask); !isRegen {
 				continue
 			}
+			mainTask.RepeatCount = 0
 		}
 
-		// 将对应任务分别发送至 TCS和 Pi
-		// 发送至TCS进行对接，返回发送请求成功与否，并更新MainTask的status:Docking,TcsTask的PortTaskStatus:Docking
-		sttStatus, errorMsg := svc.tcs.SendTcsTaskToDocking(mainTask)
-		if err != nil {
-			log.Logger.Errorf("There is an exception when sending the docking task to TCS:%s!\n", errorMsg)
+		// 将对接任务并发发送至 TCS和 Pi
+		var (
+			wg           sync.WaitGroup
+			sttStatus    bool
+			tcsErrMsg    string
+			srtStatus    bool
+			rollerErrMsg string
+		)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			sttStatus, tcsErrMsg = svc.tcs.SendTcsTaskToDocking(mainTask)
+		}()
+		go func() {
+			defer wg.Done()
+			srtStatus, rollerErrMsg = svc.roller.SendRollerTaskToDocking(mainTask)
+		}()
+		wg.Wait()
+
+		if !sttStatus {
+			log.Logger.Errorf("There is an exception when sending the docking task to TCS:%s!\n", tcsErrMsg)
 		}
 		if sttStatus {
 			if res, fireErr := svc.taskFSM.FireTcs(context.Background(), mainTask.TcsTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
@@ -70,10 +88,8 @@ func (svc *Service) SendDockingTaskAction() {
 			}
 		}
 
-		// 发送至 Pi进行对接，返回发送请求成功与否，并更新MainTask的status:Docking,TcsTask的RollerTaskStatus:Docking
-		srtStatus, errorMsg := svc.roller.SendRollerTaskToDocking(mainTask)
-		if err != nil {
-			log.Logger.Errorf("There is an exception when sending the docking task to Roller:%s!\n", errorMsg)
+		if !srtStatus {
+			log.Logger.Errorf("There is an exception when sending the docking task to Roller:%s!\n", rollerErrMsg)
 		}
 		if srtStatus {
 			if res, fireErr := svc.taskFSM.FireRoller(context.Background(), mainTask.RollerTaskID, taskfsm.EvDockingStarted, nil); fireErr != nil {
@@ -83,10 +99,27 @@ func (svc *Service) SendDockingTaskAction() {
 			}
 		}
 
+		if !sttStatus || !srtStatus {
+			mainTask.RepeatCount++
+			if err := svc.mainTaskRepo.UpdateMainTaskRepeatCount(mainTask.MainTaskID, mainTask.RepeatCount); err != nil {
+				log.Logger.Errorf("Failed to update the docking retry count for main task %s: %v", mainTask.MainTaskID, err)
+			}
+			if mainTask.RepeatCount > global.RepeatCount {
+				reason := fmt.Sprintf("对接下发失败，自动中断主任务：rollerErr=%s，tcsErr=%s", rollerErrMsg, tcsErrMsg)
+				svc.abortDockingTask(mainTask, !srtStatus, !sttStatus, reason)
+			} else {
+				log.Logger.Warnf("Docking failed for main task %s, roller=%v(%s), tcs=%v(%s), repeat %d/%d",
+					mainTask.MainTaskID, srtStatus, rollerErrMsg, sttStatus, tcsErrMsg,
+					mainTask.RepeatCount, global.RepeatCount+1)
+			}
+			continue
+		}
+
 		// 根据是否都成功发送对接任务给TCS和 Roller，来更新MainTask的status的值为：Docking
 		if sttStatus && srtStatus {
 			res, fireErr := svc.taskFSM.FireMain(context.Background(), mainTask.MainTaskID, taskfsm.EvDockingStarted, map[string]interface{}{
 				"docking_start": time.Now(),
+				"repeat_count":  0,
 			})
 			if fireErr != nil {
 				log.Logger.Errorf("There is an exception when updating the main task status to Docking: %v! \n", fireErr)
@@ -373,6 +406,9 @@ func (svc *Service) regenMidwareTask(mainTask taskmodel.MainTask) bool {
 	mainTask.Floors = port.Floors
 	mainTask.ExecuteFloors = dispatchedFloors
 	_ = svc.mainTaskRepo.UpdateMainTaskTODB(mainTask)
+	if err := svc.mainTaskRepo.UpdateMainTaskRepeatCount(mainTask.MainTaskID, 0); err != nil {
+		log.Logger.Errorf("Failed to reset repeat count for main task %s: %v", mainTask.MainTaskID, err)
+	}
 
 	// 剩下的交由原来逻辑去跑就行
 	return true

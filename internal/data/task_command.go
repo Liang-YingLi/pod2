@@ -40,6 +40,7 @@ func (s *SubtaskCommit) CommitGeneratedSubtasks(ctx context.Context, input repo.
 			"roller_task_id": input.Roller.RollerTaskID,
 			"tcs_task_id":    input.Tcs.TcsTaskID,
 			"rcs_start_time": time.Now(),
+			"repeat_count":   0,
 		})
 		if err != nil {
 			return &repo.SubtaskPersistError{Stage: repo.SubtaskStageTransition, TaskID: input.MainTaskID, Err: err}
