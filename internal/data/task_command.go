@@ -84,11 +84,14 @@ func createAgvTask(tx *gorm.DB, input repo.SubtaskAgvInput) error {
 		}
 	} else {
 		if delta := repair.TaskNumDelta(agvTask.TaskType, agvTask.TaskStatus); delta != 0 {
-			repairArea.TaskNum += delta
-		}
-		repairArea.UpdateTime = time.Now()
-		if err := tx.Save(&repairArea).Error; err != nil {
-			return err
+			if err := tx.Model(&basemodel.RepairArea{}).
+				Where("id = ?", repairArea.ID).
+				Updates(map[string]interface{}{
+					"task_num":    gorm.Expr("task_num + ?", delta),
+					"update_time": time.Now(),
+				}).Error; err != nil {
+				return err
+			}
 		}
 	}
 

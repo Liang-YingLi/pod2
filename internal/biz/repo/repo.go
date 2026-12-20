@@ -96,6 +96,7 @@ type MainTaskRepo interface {
 	GetByStatus() ([]taskmodel.MainTask, error)
 	GetByStatusAndTaskCancelStatusAndCaller(status string, taskCancelStatus int, caller string) ([]taskmodel.MainTask, error)
 	GetMainTaskByStatus(taskStatus string) ([]taskmodel.MainTask, error)
+	GetMainTaskIDsByStatus(taskStatus string) ([]string, error)
 	GetByTaskTypeAndStatus(taskType string, taskStatus1 string, taskStatus2 string) ([]taskmodel.MainTask, error)
 	GetMainTaskByAgvTaskID(agvTaskID string) (taskmodel.MainTask, error)
 	GetByRollerID(rollerID string) ([]taskmodel.MainTask, error)

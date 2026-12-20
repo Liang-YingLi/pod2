@@ -45,11 +45,10 @@ func (s *AgvTransition) AdvanceAgvTask(ctx context.Context, agvTask taskmodel.Ag
 			return err
 		}
 
-		repairArea.TaskNum += delta
 		if err := tx.Model(&basemodel.RepairArea{}).
 			Where("id = ?", repairArea.ID).
 			Updates(map[string]interface{}{
-				"task_num":    repairArea.TaskNum,
+				"task_num":    gorm.Expr("task_num + ?", delta),
 				"update_time": time.Now(),
 			}).Error; err != nil {
 			return err

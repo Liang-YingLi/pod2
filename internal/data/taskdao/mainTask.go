@@ -76,6 +76,17 @@ func (maintaskdao *Maintaskdao) GetMainTaskByStatus(taskStatus string) ([]taskmo
 	return tasks, nil
 }
 
+func (maintaskdao *Maintaskdao) GetMainTaskIDsByStatus(taskStatus string) ([]string, error) {
+	var taskIDs []string
+	if err := maintaskdao.DB.Model(&taskmodel.MainTask{}).
+		Where("status = ?", taskStatus).
+		Pluck("main_task_id", &taskIDs).Error; err != nil {
+		return nil, err
+	}
+
+	return taskIDs, nil
+}
+
 func (maintaskdao *Maintaskdao) GetByTaskTypeAndStatus(taskType string, taskStatus1 string, taskStatus2 string) ([]taskmodel.MainTask, error) {
 	var taskList []taskmodel.MainTask
 

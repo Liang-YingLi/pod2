@@ -10,6 +10,8 @@ import (
 	"pod2/internal/biz/tcs"
 )
 
+const taskStageConcurrency = 4
+
 type Service struct {
 	portRepo         repo.PortRepo
 	rollerRepo       repo.RollerRepo
